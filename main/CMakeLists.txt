@@ -5,5 +5,6 @@ idf_component_register(SRCS "led_indicator.c" "mcpwm_capture.c" "pid_controller.
                               "lut_calibration.c"
                               "dac_control.c" 
                               "udp_telemetry.c"
+                              "button_handler.c"
                        INCLUDE_DIRS "."
                        REQUIRES esp_wifi esp_event esp_netif mqtt driver nvs_flash freertos)

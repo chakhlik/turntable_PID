@@ -5,12 +5,13 @@
 static const char *TAG = "DAC";
 
 #define I2C_MASTER_NUM      I2C_NUM_0
-#define I2C_MASTER_SDA_IO   17  // ESP32-S3-Zero Rx
-#define I2C_MASTER_SCL_IO   18  // ESP32-S3-Zero Tx
+#define I2C_MASTER_SDA_IO   44 //  // ESP32-S3-Zero Rx
+#define I2C_MASTER_SCL_IO   43 //  // ESP32-S3-Zero Tx
 #define I2C_MASTER_FREQ_HZ  400000  // 400 kHz (Fast Mode)
 
 // Адрес MCP4725 (0x60 если пин A0 подключен к GND)
-#define MCP4725_ADDR        0x60
+#define MCP4725_ADDR        0x60   //  стандартный 0x60
+uint8_t addr=0;
 
 void dac_init(void)
 {
@@ -38,6 +39,37 @@ void dac_init(void)
     }
 
     ESP_LOGI(TAG, "I2C initialized successfully.");
+
+     // Сканирование I2C шины
+    ESP_LOGI(TAG, "Scanning I2C bus...");
+    bool device_found = false;
+    addr=0;
+    while (device_found == false || addr > 127) {
+        addr++;
+        i2c_cmd_handle_t cmd = i2c_cmd_link_create();
+        i2c_master_start(cmd);
+        i2c_master_write_byte(cmd, (addr << 1) | I2C_MASTER_WRITE, true);
+        i2c_master_stop(cmd);
+        esp_err_t ret = i2c_master_cmd_begin(I2C_MASTER_NUM, cmd, pdMS_TO_TICKS(100));
+        i2c_cmd_link_delete(cmd);
+        
+        if (ret == ESP_OK) {
+            ESP_LOGI(TAG, "Found device at 0x%02X", addr);
+            device_found = true;
+        }
+        
+    }
+    
+    if (!device_found) {
+        ESP_LOGE(TAG, "No I2C devices found! Check wiring:");
+        ESP_LOGE(TAG, "  - SDA (GPIO %d) connected to MCP4725 SDA", I2C_MASTER_SDA_IO);
+        ESP_LOGE(TAG, "  - SCL (GPIO %d) connected to MCP4725 SCL", I2C_MASTER_SCL_IO);
+        ESP_LOGE(TAG, "  - VCC and GND connected properly");
+        ESP_LOGE(TAG, "  - Pull-up resistors on SDA and SCL (4.7kΩ recommended)");
+    } else if (addr != MCP4725_ADDR) {
+        ESP_LOGW(TAG, "MCP4725 found at 0x%02X, but expected 0x%02X", addr, MCP4725_ADDR);
+        ESP_LOGW(TAG, "Update MCP4725_ADDRESS in dac_control.c");
+    }
 
     // При старте сразу выставляем нейтральное значение (середина шкалы)
     dac_set_value(2048);

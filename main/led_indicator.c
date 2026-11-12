@@ -1,5 +1,6 @@
 #include "led_indicator.h"
 #include "driver/gpio.h"
+#include "driver/ledc.h" 
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -16,6 +17,15 @@ static volatile uint16_t blink_pulse_count = 0;
 static volatile uint16_t blink_pulse_current = 0;
 static volatile int64_t blink_start_time_us = 0;
 static volatile bool led_state = false;
+
+
+// --- Конфигурация стробоскопа (Аппаратный ШИМ) ---
+#define STROBE_GPIO 6
+#define STROBE_LEDC_TIMER      LEDC_TIMER_0
+#define STROBE_LEDC_MODE       LEDC_LOW_SPEED_MODE
+#define STROBE_LEDC_CHANNEL    LEDC_CHANNEL_0
+
+static strobe_mode_t current_strobe_mode = STROBE_MODE_OFF;
 
 void led_init(void)
 {
@@ -146,4 +156,72 @@ void led_task_start(void)
         NULL,
         0
     );
+}
+
+
+// ==========================================
+// Функции стробоскопа (Аппаратный ШИМ)
+// ==========================================
+
+void strobe_led_init(void)
+{
+    // 1. Настройка таймера ШИМ (10 бит разрешения = 1024 градации яркости)
+    ledc_timer_config_t ledc_timer = {
+        .speed_mode = STROBE_LEDC_MODE,
+        .timer_num = STROBE_LEDC_TIMER,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .freq_hz = 50, // Начальная частота (будет перезаписана при установке режима)
+        .clk_cfg = LEDC_AUTO_CLK
+    };
+    ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
+
+    // 2. Настройка канала ШИМ
+    ledc_channel_config_t ledc_channel = {
+        .speed_mode = STROBE_LEDC_MODE,
+        .channel = STROBE_LEDC_CHANNEL,
+        .timer_sel = STROBE_LEDC_TIMER,
+        .intr_type = LEDC_INTR_DISABLE,
+        .gpio_num = STROBE_GPIO,
+        .duty = 0,
+        .hpoint = 0
+    };
+    ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
+    
+    // Гарантируем выключенное состояние при старте
+    ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, 0);
+    ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
+    
+    ESP_LOGI(TAG, "Strobe LED (GPIO %d) initialized with hardware PWM", STROBE_GPIO);
+}
+
+void strobe_led_set_mode(strobe_mode_t mode, uint8_t duty_percent)
+{
+    current_strobe_mode = mode;
+    
+    // Ограничиваем скважность корректными значениями
+    if (duty_percent > 100) duty_percent = 100;
+    if (duty_percent < 1 && mode != STROBE_MODE_OFF) duty_percent = 1;
+
+    uint32_t duty = 0;
+    uint32_t freq = 50;
+
+    if (mode == STROBE_MODE_OFF) {
+        duty = 0;
+    } else {
+        freq = (mode == STROBE_MODE_50HZ) ? 50 : 60;
+        // Рассчитываем значение duty для 10-битного разрешения (макс. 1023)
+        duty = (1023 * duty_percent) / 100;
+    }
+
+    // Применяем настройки к аппаратному таймеру
+    if (mode != STROBE_MODE_OFF) {
+        ledc_set_freq(STROBE_LEDC_MODE, STROBE_LEDC_TIMER, freq);
+        ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, duty);
+        ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
+        ESP_LOGI(TAG, "Strobe: %lu Hz, Duty: %u%%", freq, duty_percent);
+    } else {
+        ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, 0);
+        ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
+        ESP_LOGI(TAG, "Strobe: OFF");
+    }
 }

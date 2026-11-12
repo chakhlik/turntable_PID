@@ -243,13 +243,13 @@ void lut_calculate_and_save(void)
 
     //// 2. Применяем пространственный ФНЧ к ошибке (временно исключено)
     ////    Получаем механическую составляющую ошибки
-    int32_t e_mech[LUT_SIZE];
-    spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
+    //int32_t e_mech[LUT_SIZE];
+    //spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
 
     // 3. Вычисляем поправку: только ошибка датчика
     //    LUT[i] = полная ошибка - механическая ошибка
     for (int i = 0; i < LUT_SIZE; i++) {
-        int32_t sensor_error = e_avg[i] - e_mech[i];
+        int32_t sensor_error = e_avg[i];// - e_mech[i];
         lut_correction[i] = (int16_t)sensor_error;
     }
 
@@ -285,9 +285,12 @@ void pid_task(void *pvParameters)
     while (1) {
         if (xQueueReceive(xPulseQueue, &pulse_data, pdMS_TO_TICKS(100)) == pdTRUE) {
             
-            // 1. Обработка нулевой метки
+            // =========================================================
+            // 1. Обработка нулевой метки - ПРОВЕРКА ЗАВЕРШЕННОГО ОБОРОТА
+            // =========================================================
             if (pulse_data.is_zero_mark) {
 
+                // индикатор работы PID
                 if (current_mode == PID_MODE_ON) {
                     led_blink_once();
                 } else if (current_mode == PID_MODE_LUT_ACTIVE) {
@@ -297,9 +300,11 @@ void pid_task(void *pvParameters)
                 bool last_revolution_valid = (pulses_since_zero == 286);
                 
                 if (!last_revolution_valid) {
-                    ESP_LOGW(TAG, "Invalid revolution! Pulses: %d", pulses_since_zero);
+                    ESP_LOGW(TAG, "Invalid revolution detected! Pulses: %d (expected 286). Discarded.", pulses_since_zero);
                 } else {
+                    // Оборот валиден - копируем временный буфер в основной накопитель
                     if (current_mode == PID_MODE_LUT_CALIBRATION) {
+                        
                         for (int i = 0; i < LUT_SIZE; i++) {
                             lut_sum[i] += temp_lut_sum[i];
                         }
@@ -314,6 +319,7 @@ void pid_task(void *pvParameters)
                     }
                 }
                 
+                // Сбрасываем счетчики для нового оборота
                 pulses_since_zero = 0;
                 current_pulse_index = 0;
                 memset(temp_lut_sum, 0, sizeof(temp_lut_sum));
@@ -323,18 +329,24 @@ void pid_task(void *pvParameters)
                 pulses_since_zero++;
             }
 
-            // 2. Накопление для LUT (в тиках)
+            // =========================================================
+            // 2. Накопление данных во ВРЕМЕННЫЙ буфер (всегда, без проверки флага)
+            // =========================================================
             if (current_mode == PID_MODE_LUT_CALIBRATION) {
-                temp_lut_sum[current_pulse_index] += pulse_data.period_ticks;
+                temp_lut_sum[current_pulse_index] = pulse_data.period_ticks;
             }
 
-            // 3. Применение LUT (в тиках)
+            // =========================================================
+            // 3. ПРИМЕНЕНИЕ LUT ДО УСРЕДНЕНИЯ
+            // =========================================================
             int32_t corrected_period_ticks = pulse_data.period_ticks;
             if (lut_running) {
                 corrected_period_ticks -= lut_correction[current_pulse_index];
             }
 
-            // 4. Усреднение по 2 импульса
+            // =========================================================
+            // 4. Усреднение по 2 импульса и расчет ПИД
+            // =========================================================
             period_sum_ticks += corrected_period_ticks;
             
             if (pulse_data.is_zero_mark) {

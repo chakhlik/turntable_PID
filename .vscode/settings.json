@@ -17,5 +17,5 @@
   ],
   "idf.currentSetup": "C:/DevTools/Espressif/frameworks/esp-idf-v5.5.1/",
   "idf.flashType": "DFU",
-  "idf.port": "COM9"
+  "idf.port": "COM10"
 }

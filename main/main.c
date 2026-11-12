@@ -15,6 +15,7 @@
 #include "mcpwm_capture.h"
 #include "udp_telemetry.h"
 #include "led_indicator.h"
+#include "button_handler.h"
 
 static const char *TAG = "MAIN";
 #define CAPTURE_GPIO_NUM    5
@@ -23,6 +24,7 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "=== Turntable PID - FSM + LUT ===");
 
+    strobe_led_init();    // Стробоскоп (GPIO 6) 
     led_init();
     led_task_start();
     led_blink_fast();
@@ -70,6 +72,10 @@ void app_main(void)
 
     // 7. MQTT
     my_mqtt_client_init();
+
+    // 8. Инициализация кнопок
+    button_handler_init();
+    button_handler_start();
     
     // Задачи
     xTaskCreatePinnedToCore(

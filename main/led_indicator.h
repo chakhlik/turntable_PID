@@ -1,6 +1,11 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdbool.h>
+
+// ==========================================
+// Сигнальный светодиод (GPIO 2)
+// ==========================================
 
 // Инициализация LED (GPIO 2)
 void led_init(void);
@@ -20,3 +25,17 @@ void led_blink_once(void);      // Одно мигание (500мс, 50%, 1 ра
 void led_blink_twice(void);     // Два мигания (500мс, 50%, 2 раза)
 void led_on(void);              // Постоянно горит (100%)
 void led_off(void);             // Выключен (0%)
+
+
+// ==========================================
+// Стробоскоп (GPIO 6, аппаратный ШИМ)
+// ==========================================
+typedef enum {
+    STROBE_MODE_OFF = 0,
+    STROBE_MODE_50HZ,
+    STROBE_MODE_60HZ
+} strobe_mode_t;
+
+void strobe_led_init(void);
+// duty_percent: от 1 до 100 (скважность в процентах)
+void strobe_led_set_mode(strobe_mode_t mode, uint8_t duty_percent);
