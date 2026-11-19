@@ -31,8 +31,9 @@ static bool pid_running = false;
 static bool lut_running = false;
 static float previous_filtered_period_ticks = 0.0f;
 static float Kd = 0.0f; 
-static float Kp = 0.3f;
-static float Ki = 40.0f;  //   *1000
+static float Kp = 0.035f;
+static float Ki = 25.0f;  //   *1000
+static float FILTER_ALPHA = 0.03f;
 
 
 static int32_t integral_term = 0;
@@ -243,13 +244,13 @@ void lut_calculate_and_save(void)
 
     //// 2. Применяем пространственный ФНЧ к ошибке (временно исключено)
     ////    Получаем механическую составляющую ошибки
-    //int32_t e_mech[LUT_SIZE];
-    //spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
+    int32_t e_mech[LUT_SIZE];
+    spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
 
     // 3. Вычисляем поправку: только ошибка датчика
     //    LUT[i] = полная ошибка - механическая ошибка
     for (int i = 0; i < LUT_SIZE; i++) {
-        int32_t sensor_error = e_avg[i];// - e_mech[i];
+        int32_t sensor_error = e_avg[i] - e_mech[i];
         lut_correction[i] = (int16_t)sensor_error;
     }
 
@@ -275,7 +276,7 @@ void pid_task(void *pvParameters)
     uint32_t period_sum_ticks = 0;  // Сумма в тиках
     uint8_t pulse_count = 0;
     float filtered_period_ticks = (float)TARGET_PERIOD_33_TICKS;
-    const float FILTER_ALPHA = 0.3f;
+   
     
     static uint32_t packet_num = 0;
     static uint32_t log_counter = 0;
@@ -315,6 +316,7 @@ void pid_task(void *pvParameters)
                             
                             lut_calculate_and_save();
                             led_set_blink(200, 50, 5);
+                            pid_set_mode(PID_MODE_LUT_ACTIVE);
                         }
                     }
                 }
