@@ -10,6 +10,7 @@
 #include "nvs_flash.h"
 #include "driver/adc.h"
 #include <string.h>
+#include <math.h>
 
 static const char *TAG = "PID";
 
@@ -22,18 +23,32 @@ static const char *TAG = "PID";
 #define ZERO_MARK_THRESHOLD_TICKS  (10000 * TICKS_PER_US)  // 400000 тиков
 
 #define LUT_SIZE          287
-#define MIN_CALIB_REVS    10
+#define MIN_CALIB_REVS    32
+
+
 
 static pid_mode_t current_mode = PID_MODE_OFF;
 tlm_type_t current_tlm = TLM_TYPE_AVERAGED;
 static uint32_t target_period_ticks = TARGET_PERIOD_33_TICKS;
 static bool pid_running = false;
 static bool lut_running = false;
+static bool afc_enabled = false;
 static float previous_filtered_period_ticks = 0.0f;
 static float Kd = 0.0f; 
 static float Kp = 0.035f;
 static float Ki = 25.0f;  //   *1000
-static float FILTER_ALPHA = 0.03f;
+static float filter_alpha = 0.03f;
+
+// === Параметры AFC (работаем строго в тиках!) ===
+static float afc_learning_rate = 0.001f;  // Скорость адаптации (подбирать экспериментально: 0.0005 ... 0.005)
+static float ticks_to_dac_gain = 0.15f;   // Коэффициент перевода тиков ошибки в единицы DAC (подбирать!)
+#define AFC_MAX_COMP_TICKS 5000.0f        // Ограничение компенсации (в тиках), чтобы не уйти в разнос
+
+static float phase_rad = 0.0f;
+static float omega_rad_per_tick = 0.0f;
+static float comp_I = 0.0f;
+static float comp_Q = 0.0f;
+
 
 
 static int32_t integral_term = 0;
@@ -109,7 +124,7 @@ bool pid_is_running(void)
 void pid_set_mode(pid_mode_t mode)
 {
     current_mode = mode;
-    const char* mode_str[] = {"OFF", "ON", "LUT_CALIBRATION", "LUT_ACTIVE", "IDLE_LUT"};
+    const char* mode_str[] = {"OFF", "ON", "LUT_CALIBRATION", "LUT_ACTIVE", "IDLE_LUT", "AFC_OFF", "AFC_ON"};
     ESP_LOGI(TAG, "PID mode set to: %s", mode_str[mode]);
     
     if (mode == PID_MODE_OFF) {
@@ -128,6 +143,10 @@ void pid_set_mode(pid_mode_t mode)
         pid_start();
         lut_stop();
         lut_clear_ram();
+    } else if (mode == AFC_OFF) {
+        afc_enabled = false;
+    } else if (mode == AFC_ON) {
+        afc_enabled = false;
     }
 }
 
@@ -158,6 +177,18 @@ void pid_set_kd(float kd)
 {
     Kd = kd;
     ESP_LOGI(TAG, "Ki changed to: %.6f", kd);
+}
+
+void pid_set_ar(float ar)
+{
+    afc_learning_rate = ar;
+    ESP_LOGI(TAG, "AFC learning rate changed to: %.6f", ar);
+}
+
+void pid_set_ag(float ag)
+{
+    ticks_to_dac_gain = ag;
+    ESP_LOGI(TAG, "Ticks to DAC gain changed to: %.6f", ag);
 }
 
 void manual_set_dac(uint16_t dac_manual)
@@ -311,7 +342,7 @@ void pid_task(void *pvParameters)
                         }
                         lut_rev_count++;
                         
-                        if (lut_rev_count % 25 == 0) {
+                        if (lut_rev_count % MIN_CALIB_REVS == 0) {
                             ESP_LOGI(TAG, "LUT: %d valid revolutions", lut_rev_count);
                             
                             lut_calculate_and_save();
@@ -363,8 +394,8 @@ void pid_task(void *pvParameters)
                 pulse_count = 0;
                 
                 // Экспоненциальное сглаживание (в тиках, float)
-                filtered_period_ticks = FILTER_ALPHA * avg_period_ticks + 
-                                       (1.0f - FILTER_ALPHA) * filtered_period_ticks;
+                filtered_period_ticks = filter_alpha * avg_period_ticks + 
+                                       (1.0f - filter_alpha) * filtered_period_ticks;
                 
                 
                 
@@ -395,27 +426,78 @@ void pid_task(void *pvParameters)
                                        - (int32_t)(Kd * derivative_ticks);
                     
                                        
-                    if (pid_output < DAC_MIN) pid_output = DAC_MIN;
-                    else if (pid_output > DAC_MAX) pid_output = DAC_MAX;
+                    // =========================================================
+                    // АДАПТИВНАЯ СИНХРОННАЯ КОМПЕНСАЦИЯ (AFC) - СТРОГО В ТИКАХ
+                    // =========================================================
+                    int32_t final_dac_output = pid_output;
+
+                    if (afc_enabled) {
+                        // 1. Обновление фазы (Software PLL)
+                        // Номинальная угловая частота в радианах на 1 тик
+                        omega_rad_per_tick = (2.0f * M_PI) / (float)target_period_ticks;
+                        
+                        // Инкремент фазы на реальный измеренный период (в тиках)
+                        phase_rad += omega_rad_per_tick * (float)pulse_data.period_ticks;
+                        
+                        // Жесткая привязка к нулевой метке для предотвращения накопления ошибки
+                        if (pulse_data.is_zero_mark) {
+                            phase_rad = 0.0f;
+                        }
+                        if (phase_rad > 2.0f * M_PI) {
+                            phase_rad -= 2.0f * M_PI;
+                        }
+
+                        // 2. Вычисление тригонометрических функций
+                        float sin_val = sinf(phase_rad);
+                        float cos_val = cosf(phase_rad);
+
+                        // 3. Градиентный спуск (адаптация весов)
+                        // Используем error_ticks напрямую, без перевода в мкс!
+                        comp_I -= afc_learning_rate * (float)error_ticks * sin_val;
+                        comp_Q -= afc_learning_rate * (float)error_ticks * cos_val;
+
+                        // Ограничение (Anti-windup для компенсатора)
+                        if (comp_I > AFC_MAX_COMP_TICKS) comp_I = AFC_MAX_COMP_TICKS;
+                        else if (comp_I < -AFC_MAX_COMP_TICKS) comp_I = -AFC_MAX_COMP_TICKS;
+                        
+                        if (comp_Q > AFC_MAX_COMP_TICKS) comp_Q = AFC_MAX_COMP_TICKS;
+                        else if (comp_Q < -AFC_MAX_COMP_TICKS) comp_Q = -AFC_MAX_COMP_TICKS;
+
+                        // 4. Формирование компенсирующего сигнала (в тиках)
+                        float u_comp_ticks = comp_I * sin_val + comp_Q * cos_val;
+
+                        // 5. Перевод в единицы DAC и добавление к выходу ПИД
+                        int32_t dac_comp = (int32_t)(u_comp_ticks * ticks_to_dac_gain);
+                        final_dac_output = pid_output + dac_comp;
+                        
+                        // Опционально: логирование для отладки настройки AFC
+                        // if (log_counter % 100 == 0) {
+                        //     ESP_LOGI(TAG, "AFC: err=%ld ticks, comp=%.1f ticks, dac_comp=%ld", 
+                        //              error_ticks, u_comp_ticks, (long)dac_comp);
+                        // }
+                    }
                     
-                    dac_value = (uint16_t)pid_output;
+                    
+                    
+                    // Ограничение итогового выхода
+                    if (final_dac_output < DAC_MIN) final_dac_output = DAC_MIN;
+                    else if (final_dac_output > DAC_MAX) final_dac_output = DAC_MAX;
+                  
+                    
+                    dac_value = (uint16_t)final_dac_output;
 
-                     // Считываем ADC ПЕРЕД записью в DAC, чтобы не вносить задержку I2C в цикл
-                    //current_adc = adc1_get_raw(ADC1_CHANNEL_3);
-
-                    //dac_set_value(dac_value);
                     
                     // Логирование каждые 100 итераций (перевод в мкс для читаемости)
-                    if (log_counter++ % 100 == 0) {
-                        ESP_LOGI(TAG, "Idx: %3d, Raw: %lu ticks (%.0f us), Corr: %ld ticks, Avg: %lu ticks, Err: %ld ticks, DAC: %u",
-                                 current_pulse_index, 
-                                 pulse_data.period_ticks,
-                                 pulse_data.period_ticks / 40.0f,
-                                 (long)lut_correction[current_pulse_index], 
-                                 avg_period_ticks, 
-                                 error_ticks, 
-                                 dac_value);
-                    }
+                    //if (log_counter++ % 100 == 0) {
+                    //    ESP_LOGI(TAG, "Idx: %3d, Raw: %lu ticks (%.0f us), Corr: %ld ticks, Avg: %lu ticks, Err: %ld ticks, DAC: %u",
+                    //             current_pulse_index, 
+                    //             pulse_data.period_ticks,
+                    //             pulse_data.period_ticks / 40.0f,
+                    //             (long)lut_correction[current_pulse_index], 
+                    //             avg_period_ticks, 
+                    //             error_ticks, 
+                    //             dac_value);
+                    //}
                 }
 
                 // Считываем ADC ПЕРЕД записью в DAC, чтобы не вносить задержку I2C в цикл

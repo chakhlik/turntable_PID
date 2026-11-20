@@ -31,6 +31,9 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
             esp_mqtt_client_subscribe(client, "turntable/set_dac", 1);
             esp_mqtt_client_subscribe(client, "turntable/lut_cmd", 1);
             esp_mqtt_client_subscribe(client, "turntable/tlm_type", 1);
+            esp_mqtt_client_subscribe(client, "turntable/afc", 1);
+            esp_mqtt_client_subscribe(client, "turntable/afc_l_rate", 1);
+            esp_mqtt_client_subscribe(client, "turntable/afc_gain", 1);
             break;
             
         case MQTT_EVENT_DISCONNECTED:
@@ -66,6 +69,12 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                 } else if (strncmp(event->data, "OFF_A", event->data_len) == 0) {
                     pid_set_mode(PID_MODE_OFF_LUT_ACTIVE);
                 }
+            } else if (strncmp(event->topic, "turntable/afc", event->topic_len) == 0) {
+                if (strncmp(event->data, "ON", event->data_len) == 0) {
+                    pid_set_mode(AFC_ON);
+                } else if (strncmp(event->data, "OFF", event->data_len) == 0) {
+                    pid_set_mode(AFC_OFF);
+                } 
             } else if (strncmp(event->topic, "turntable/tlm_type", event->topic_len) == 0) {
                 if (strncmp(event->data, "RAW", event->data_len) == 0) {
                     current_tlm = TLM_TYPE_RAW;
@@ -96,6 +105,18 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                 memcpy(data_buf, event->data, event->data_len < 31 ? event->data_len : 31);
                 float kd = atof(data_buf);
                 pid_set_kd(kd);
+            } else if (strncmp(event->topic, "turntable/afc_l_rate", event->topic_len) == 0) {
+                // Парсим значение learning rate из данных
+                char data_buf[32] = {0};
+                memcpy(data_buf, event->data, event->data_len < 31 ? event->data_len : 31);
+                float ar = atof(data_buf);
+                pid_set_ar(ar);
+            } else if (strncmp(event->topic, "turntable/afc_gain", event->topic_len) == 0) {
+                // Парсим значение gain из данных
+                char data_buf[32] = {0};
+                memcpy(data_buf, event->data, event->data_len < 31 ? event->data_len : 31);
+                float ag = atof(data_buf);
+                pid_set_ag(ag);
             } else if (strncmp(event->topic, "turntable/set_dac", event->topic_len) == 0) {
                 // Парсим значение DAC из данных
                 char data_buf[32] = {0};

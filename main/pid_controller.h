@@ -10,7 +10,9 @@ typedef enum {
     PID_MODE_ON,               // Обычный PID без LUT
     PID_MODE_LUT_CALIBRATION,  // Режим сбора данных для LUT
     PID_MODE_LUT_ACTIVE,       // Режим работы PID с компенсацией по LUT
-    PID_MODE_OFF_LUT_ACTIVE    // Режим работы без стабилизации с компенсацией по LUT
+    PID_MODE_OFF_LUT_ACTIVE,   // Режим работы без стабилизации с компенсацией по LUT
+    AFC_OFF,                   // AFC отключен
+    AFC_ON                     // AFC активирован
 } pid_mode_t;
 
 typedef enum {
@@ -37,6 +39,8 @@ void pid_set_target_speed(uint8_t speed);
 void pid_set_ki(float ki);
 void pid_set_kp(float kp);
 void pid_set_kd(float kd);
+void pid_set_ar(float ar);
+void pid_set_ag(float ag);
 void manual_set_dac(uint16_t dac_manual);
 float pid_get_ki(void);
 
