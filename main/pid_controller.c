@@ -23,7 +23,7 @@ static const char *TAG = "PID";
 #define ZERO_MARK_THRESHOLD_TICKS  (10000 * TICKS_PER_US)  // 400000 тиков
 
 #define LUT_SIZE          287
-#define MIN_CALIB_REVS    32
+#define MIN_CALIB_REVS    16
 
 
 
@@ -37,7 +37,7 @@ static float previous_filtered_period_ticks = 0.0f;
 static float Kd = 0.0f; 
 static float Kp = 0.035f;
 static float Ki = 25.0f;  //   *1000
-static float filter_alpha = 0.03f;
+static float filter_alpha = 0.1f;
 
 // === Параметры AFC (работаем строго в тиках!) ===
 static float afc_learning_rate = 0.001f;  // Скорость адаптации (подбирать экспериментально: 0.0005 ... 0.005)
@@ -123,30 +123,35 @@ bool pid_is_running(void)
 
 void pid_set_mode(pid_mode_t mode)
 {
-    current_mode = mode;
+    //current_mode = mode;
     const char* mode_str[] = {"OFF", "ON", "LUT_CALIBRATION", "LUT_ACTIVE", "IDLE_LUT", "AFC_OFF", "AFC_ON"};
     ESP_LOGI(TAG, "PID mode set to: %s", mode_str[mode]);
     
     if (mode == PID_MODE_OFF) {
+        current_mode = mode;
         pid_stop();
         lut_stop();
     } else if (mode == PID_MODE_ON) {
+        current_mode = mode;
         pid_start();
         lut_stop();
     } else if (mode == PID_MODE_LUT_ACTIVE) {
+        current_mode = mode;
         pid_start();
         lut_start();
     } else if (mode == PID_MODE_OFF_LUT_ACTIVE) {
+        current_mode = mode;
         pid_stop();
         lut_start();
     } else if (mode == PID_MODE_LUT_CALIBRATION) {
+        current_mode = mode;
         pid_start();
         lut_stop();
         lut_clear_ram();
     } else if (mode == AFC_OFF) {
         afc_enabled = false;
     } else if (mode == AFC_ON) {
-        afc_enabled = false;
+        afc_enabled = true;
     }
 }
 
@@ -275,13 +280,13 @@ void lut_calculate_and_save(void)
 
     //// 2. Применяем пространственный ФНЧ к ошибке (временно исключено)
     ////    Получаем механическую составляющую ошибки
-    int32_t e_mech[LUT_SIZE];
-    spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
+    //int32_t e_mech[LUT_SIZE];
+    //spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, 72);
 
     // 3. Вычисляем поправку: только ошибка датчика
     //    LUT[i] = полная ошибка - механическая ошибка
     for (int i = 0; i < LUT_SIZE; i++) {
-        int32_t sensor_error = e_avg[i] - e_mech[i];
+        int32_t sensor_error = e_avg[i];// - e_mech[i];
         lut_correction[i] = (int16_t)sensor_error;
     }
 
@@ -346,8 +351,9 @@ void pid_task(void *pvParameters)
                             ESP_LOGI(TAG, "LUT: %d valid revolutions", lut_rev_count);
                             
                             lut_calculate_and_save();
-                            led_set_blink(200, 50, 5);
                             pid_set_mode(PID_MODE_LUT_ACTIVE);
+                            led_set_blink(200, 50, 5);
+                            
                         }
                     }
                 }

@@ -5,6 +5,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "driver/gpio.h"
 
 static const char *TAG = "FSM";
 
@@ -40,6 +41,40 @@ void fsm_init(void)
 {
     set_state(FSM_STATE_IDLE_33);
     dac_set_value(2048);
+
+    // 1. Настройка выходов (S33, S45, PLAY)
+    gpio_config_t out_conf = {
+        .pin_bit_mask = (1ULL << GPIO_S33) | (1ULL << GPIO_S45) | (1ULL << GPIO_PLAY),
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE
+    };
+    gpio_config(&out_conf);
+
+    // 2. Настройка входа для кнопки (BTN_PLAY)
+    gpio_config_t in_conf = {
+        .pin_bit_mask = (1ULL << GPIO_BTN_PLAY),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE, // Внутренняя подтяжка к 3.3В
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE    // Будем опрашивать в задаче
+    };
+    gpio_config(&in_conf);
+
+    // 3. Установка начального состояния: Idle33 (согласно ТЗ)
+    gpio_set_level(GPIO_S33, 1);    // Высокий уровень на S33
+    gpio_set_level(GPIO_S45, 0);    // Низкий уровень на S45
+    gpio_set_level(GPIO_PLAY, 0);   // Низкий уровень на Play (двигатель заблокирован)
+    
+    // Убедимся, что PID выключен при старте
+    pid_set_mode(PID_MODE_OFF);
+
+    ESP_LOGI(TAG, "GPIO initialized. System started in Idle33 state.");
+
+
+
+
 }
 
 fsm_state_t fsm_get_state(void)
