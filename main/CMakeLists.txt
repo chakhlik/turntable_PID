@@ -1,4 +1,4 @@
-idf_component_register(SRCS "led_indicator.c" "mcpwm_capture.c" "pid_controller.c" "main.c" 
+idf_component_register(SRCS "wifi_ap.c" "led_indicator.c" "mcpwm_capture.c" "pid_controller.c" "main.c" 
                               "wifi_sta.c" 
                               "mqtt_tools.c"
                               "fsm.c" 

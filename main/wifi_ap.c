@@ -1,3 +1,4 @@
+#include "app_config.h"
 #include <string.h>
 #include "wifi_ap.h"
 #include "esp_wifi.h"
@@ -6,10 +7,6 @@
 #include "esp_netif.h"
 
 static const char *TAG = "WIFI_AP";
-
-#define WIFI_SSID      "TurntablePID"
-#define WIFI_PASS      "12345678"
-#define MAX_STA_CONN   2
 
 void wifi_ap_init(void)
 {
@@ -27,10 +24,10 @@ void wifi_ap_init(void)
     // 4. Настройка параметров точки доступа
     wifi_config_t wifi_config = {
         .ap = {
-            .ssid = WIFI_SSID,
-            .ssid_len = strlen(WIFI_SSID),
+            .ssid = WIFI_SSID_AP,
+            .ssid_len = strlen(WIFI_SSID_AP),
             .channel = 1,
-            .password = WIFI_PASS,
+            .password = WIFI_PASS_AP,
             .max_connection = MAX_STA_CONN,
             .authmode = WIFI_AUTH_WPA2_PSK,
             .pmf_cfg = {
@@ -40,7 +37,7 @@ void wifi_ap_init(void)
     };
     
     // Если пароль пустой, открываем сеть
-    if (strlen(WIFI_PASS) == 0) {
+    if (strlen(WIFI_PASS_AP) == 0) {
         wifi_config.ap.authmode = WIFI_AUTH_OPEN;
     }
 
@@ -52,5 +49,5 @@ void wifi_ap_init(void)
     // 6. Отключаем энергосбережение Wi-Fi для минимизации джиттера (КРИТИЧНО для аудио)
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 
-    ESP_LOGI(TAG, "Wi-Fi AP started. SSID:%s password:%s", WIFI_SSID, WIFI_PASS);
+    ESP_LOGI(TAG, "Wi-Fi AP started. SSID:%s password:%s", WIFI_SSID_AP, WIFI_PASS_AP);
 }

@@ -2,12 +2,6 @@
 
 #include <stdbool.h>
 
-// === Определение пинов управления ===
-#define GPIO_BTN_PLAY   9   // Кнопка Start/Stop (Active Low)
-#define GPIO_S33        13  // Выход выбора скорости 33 RPM
-#define GPIO_S45        11  // Выход выбора скорости 45 RPM
-#define GPIO_PLAY       10  // Разрешение вращения двигателя
-
 
 typedef enum {
     FSM_STATE_IDLE_33,

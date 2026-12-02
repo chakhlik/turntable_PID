@@ -16,15 +16,16 @@
 #include "udp_telemetry.h"
 #include "led_indicator.h"
 #include "button_handler.h"
+#include "app_config.h"
 
 static const char *TAG = "MAIN";
-#define CAPTURE_GPIO_NUM    5
+
 
 void app_main(void)
 {
     ESP_LOGI(TAG, "=== Turntable PID - FSM + LUT ===");
 
-    strobe_led_init();    // Стробоскоп (GPIO 6) 
+    strobe_led_init();    
     led_init();
     led_task_start();
     led_blink_fast();

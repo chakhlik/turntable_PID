@@ -3,10 +3,6 @@
 #include <stdint.h>
 #include <stdbool.h>
 
-// === Конфигурация пинов ===
-#define BTN_SPEED_33_GPIO   7   // Кнопка выбора 33 RPM
-#define BTN_SPEED_45_GPIO   8   // Кнопка выбора 45 RPM
-#define BTN_PLAY_STOP_GPIO  9   // Кнопка Старт/Стоп
 
 // === Идентификаторы кнопок ===
 typedef enum {

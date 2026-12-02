@@ -1,3 +1,4 @@
+#include "secrets.h"
 #include "udp_telemetry.h"
 #include "pid_controller.h" // Для telemetry_data_t и xTelemetryQueue
 //#include "mcpwm_capture.h"   
@@ -10,9 +11,6 @@
 
 static const char *TAG = "UDP";
 //QueueHandle_t xUdpQueue = NULL;
-
-#define DEST_IP_ADDR    "192.168.1.78"
-#define DEST_PORT       5005
 
 // Очередь объявлена в mcpwm_capture.c, делаем её видимой
 // extern QueueHandle_t xPulseQueue; заменяем на отдельную очередь

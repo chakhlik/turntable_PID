@@ -1,3 +1,4 @@
+#include "app_config.h"
 #include "fsm.h"
 #include "pid_controller.h"
 #include "dac_control.h"
@@ -54,7 +55,7 @@ void fsm_init(void)
 
     // 2. Настройка входа для кнопки (BTN_PLAY)
     gpio_config_t in_conf = {
-        .pin_bit_mask = (1ULL << GPIO_BTN_PLAY),
+        .pin_bit_mask = (1ULL << BTN_PLAY_STOP_GPIO),
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = GPIO_PULLUP_ENABLE, // Внутренняя подтяжка к 3.3В
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
@@ -179,6 +180,7 @@ void fsm_event_speed_45(void)
 void fsm_task(void *pvParameters)
 {
     ESP_LOGI(TAG, "FSM task started");
+
     
     while (1) {
         // Проверка перехода из ON в ROTATION
@@ -195,6 +197,6 @@ void fsm_task(void *pvParameters)
             }
         }
         
-        vTaskDelay(pdMS_TO_TICKS(100));
+        vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

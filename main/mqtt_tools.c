@@ -1,3 +1,5 @@
+#include "secrets.h"
+#include "app_config.h"
 #include "mqtt_tools.h"
 #include "mqtt_client.h"
 #include "esp_log.h"
@@ -6,10 +8,6 @@
 #include "dac_control.h"
 
 static const char *TAG = "MQTT";
-
-#define MQTT_BROKER_URI    "mqtt://192.168.1.136"
-#define MQTT_USERNAME      "eksh"
-#define MQTT_PASSWORD      "bvzrjirb"
 
 static esp_mqtt_client_handle_t client = NULL;
 

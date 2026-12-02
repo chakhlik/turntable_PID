@@ -1,16 +1,11 @@
+#include "app_config.h"
 #include "dac_control.h"
 #include "driver/i2c.h"
 #include "esp_log.h"
 
 static const char *TAG = "DAC";
 
-#define I2C_MASTER_NUM      I2C_NUM_0
-#define I2C_MASTER_SDA_IO   44 //  // ESP32-S3-Zero Rx
-#define I2C_MASTER_SCL_IO   43 //  // ESP32-S3-Zero Tx
-#define I2C_MASTER_FREQ_HZ  400000  // 400 kHz (Fast Mode)
 
-// Адрес MCP4725 (0x60 если пин A0 подключен к GND)
-#define MCP4725_ADDR        0x60   //  стандартный 0x60
 uint8_t addr=0;
 
 void dac_init(void)

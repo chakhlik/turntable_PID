@@ -5,10 +5,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_timer.h"
+#include "app_config.h"
 
 static const char *TAG = "LED";
-
-#define LED_GPIO GPIO_NUM_2
 
 // Параметры мигания (volatile для атомарного доступа из разных задач)
 static volatile uint32_t blink_period_ms = 0;
@@ -20,7 +19,6 @@ static volatile bool led_state = false;
 
 
 // --- Конфигурация стробоскопа (Аппаратный ШИМ) ---
-#define STROBE_GPIO 6
 #define STROBE_LEDC_TIMER      LEDC_TIMER_0
 #define STROBE_LEDC_MODE       LEDC_LOW_SPEED_MODE
 #define STROBE_LEDC_CHANNEL    LEDC_CHANNEL_0

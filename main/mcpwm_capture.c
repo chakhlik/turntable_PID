@@ -1,3 +1,4 @@
+#include "app_config.h"
 #include "mcpwm_capture.h"
 #include "driver/gptimer.h"
 #include "driver/gpio.h"
@@ -10,8 +11,8 @@ static gptimer_handle_t gptimer = NULL;
 static uint64_t last_capture_ticks = 0;
 QueueHandle_t xPulseQueue = NULL;
 
-// Порог для определения нулевой метки в тиках (10000 мкс * 40 тиков/мкс = 800 000 тиков)
-#define ZERO_MARK_THRESHOLD_TICKS 400000 
+
+
 
 static void IRAM_ATTR gpio_isr_handler(void* arg)
 {

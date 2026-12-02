@@ -6,7 +6,7 @@
 #include "freertos/queue.h"
 
 typedef struct {
-    uint32_t period_ticks;  // Период в тиках 80 МГц (1 тик = 12.5 нс)
+    uint32_t period_ticks;  // Период в тиках 40 МГц (1 тик = 25 нс)
     uint16_t pulse_index;
     bool is_zero_mark;
 } pulse_data_t;

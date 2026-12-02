@@ -1,5 +1,6 @@
 #include "lut_calibration.h"
 #include "esp_log.h"
+#include "app_config.h"
 
 static const char *TAG = "LUT";
 

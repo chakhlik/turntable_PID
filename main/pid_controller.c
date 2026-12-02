@@ -1,3 +1,4 @@
+#include "app_config.h"
 #include "pid_controller.h"
 #include "dac_control.h"
 #include "mcpwm_capture.h"
@@ -14,19 +15,6 @@
 
 static const char *TAG = "PID";
 
-// === КОНСТАНТЫ В ТИКАХ (1 тик = 12.5 нс при 80 МГц) ===
-#define TICKS_PER_US        40
-#define TARGET_PERIOD_33_TICKS  (6250 * TICKS_PER_US)   // 250000 тиков
-#define TARGET_PERIOD_45_TICKS  (4630 * TICKS_PER_US)   // 185200 тиков
-
-// Порог нулевой метки: 10000 мкс × 80 = 800000 тиков
-#define ZERO_MARK_THRESHOLD_TICKS  (10000 * TICKS_PER_US)  // 400000 тиков
-
-#define LUT_SIZE          287
-#define MIN_CALIB_REVS    16
-
-
-
 static pid_mode_t current_mode = PID_MODE_OFF;
 tlm_type_t current_tlm = TLM_TYPE_AVERAGED;
 static uint32_t target_period_ticks = TARGET_PERIOD_33_TICKS;
@@ -34,30 +22,23 @@ static bool pid_running = false;
 static bool lut_running = false;
 static bool afc_enabled = false;
 static float previous_filtered_period_ticks = 0.0f;
-static float Kd = 0.0f; 
-static float Kp = 0.035f;
-static float Ki = 25.0f;  //   *1000
-static float filter_alpha = 0.1f;
+static float Kd = DEFAULT_KD; 
+static float Kp = DEFAULT_KP;
+static float Ki = DEFAULT_KI;  //   *1000
+static float filter_alpha = DEFAULT_FILTER_ALPHA;
 
 // === Параметры AFC (работаем строго в тиках!) ===
-static float afc_learning_rate = 0.001f;  // Скорость адаптации (подбирать экспериментально: 0.0005 ... 0.005)
-static float ticks_to_dac_gain = 0.15f;   // Коэффициент перевода тиков ошибки в единицы DAC (подбирать!)
-#define AFC_MAX_COMP_TICKS 5000.0f        // Ограничение компенсации (в тиках), чтобы не уйти в разнос
+static float afc_learning_rate = DEFAULT_AFC_LEARNING_RATE;  // Скорость адаптации (подбирать экспериментально: 0.0005 ... 0.005)
+static float ticks_to_dac_gain = DEFAULT_TICKS_TO_DAC_GAIN;   // Коэффициент перевода тиков ошибки в единицы DAC (подбирать!)
+
 
 static float phase_rad = 0.0f;
 static float omega_rad_per_tick = 0.0f;
 static float comp_I = 0.0f;
 static float comp_Q = 0.0f;
 
-
-
 static int32_t integral_term = 0;
-static uint16_t dac_value = 2048;
-
-// Пределы интегратора в тиках (было 100000 мкс, теперь × 40)
-#define INTEGRAL_LIMIT_TICKS  (2000000 * TICKS_PER_US)  // 4000000 тиков
-#define DAC_MIN         2
-#define DAC_MAX         4094
+static uint16_t dac_value = DEFAULT_DAC_VALUE;
 
 extern QueueHandle_t xPulseQueue;
 QueueHandle_t xTelemetryQueue = NULL;
@@ -85,7 +66,7 @@ void pid_init(void)
     // === Инициализация ADC1 для синхронного измерения ===
     // Настройка ADC1, канал 3 (это GPIO 4 на ESP32-S3)
     adc1_config_width(ADC_WIDTH_BIT_12);
-    adc1_config_channel_atten(ADC1_CHANNEL_3, ADC_ATTEN_DB_11); // Диапазон 0 ~ 3.3В
+    adc1_config_channel_atten(ADC_SYNC_CHANNEL, ADC_ATTEN_DB_11); // Диапазон 0 ~ 3.3В
     ESP_LOGI(TAG, "ADC1 initialized on GPIO 34");
 }
 
@@ -426,7 +407,7 @@ void pid_task(void *pvParameters)
                     // - Kp * error: если ошибка > 0 (медленно), уменьшаем DAC (ускоряем)
                     // + Integral: накапливает поправку
                     // - Kd * derivative: если двигатель замедляется (derivative > 0), уменьшаем DAC, чтобы предотвратить это
-                    int32_t pid_output = 2048 
+                    int32_t pid_output = DEFAULT_DAC_VALUE 
                                        - (int32_t)(Kp * error_ticks) 
                                        - (integral_term / 40000)
                                        - (int32_t)(Kd * derivative_ticks);
@@ -507,7 +488,7 @@ void pid_task(void *pvParameters)
                 }
 
                 // Считываем ADC ПЕРЕД записью в DAC, чтобы не вносить задержку I2C в цикл
-                current_adc = adc1_get_raw(ADC1_CHANNEL_3);
+                current_adc = adc1_get_raw(ADC_SYNC_CHANNEL);
 
                 dac_set_value(dac_value);
                 
