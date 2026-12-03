@@ -32,13 +32,13 @@
 #define LUT_SIZE                287
 #define MIN_CALIB_REVS          16
 
-#define INTEGRAL_LIMIT_TICKS    80000000 // 80000000 тиков (2000000 * TICKS_PER_US)
+#define INTEGRAL_LIMIT_TICKS    18000 // максимально отрабатываемое DAC значение ошибки в тиках
 #define DAC_MIN                 2
 #define DAC_MAX                 4094
 
 // --- Default PID Coefficients ---
 #define DEFAULT_KP              0.035f
-#define DEFAULT_KI              25.0f    // Умножается на 1000 внутри алгоритма
+#define DEFAULT_KI              25.0f    
 #define DEFAULT_KD              0.0f
 #define DEFAULT_FILTER_ALPHA    0.1f
 
