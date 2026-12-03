@@ -267,7 +267,7 @@ void button_handler_start(void)
         NULL,
         5,  // Средний приоритет
         &button_task_handle,
-        0   // Core 1 (рядом с PID, чтобы не мешать Wi-Fi на Core 0)
+        0   // Core 0 (чтобы не мешать PID на Core 1)
     );
 }
 

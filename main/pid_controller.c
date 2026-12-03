@@ -30,7 +30,7 @@ static float filter_alpha = DEFAULT_FILTER_ALPHA;
 // === Параметры AFC (работаем строго в тиках!) ===
 static float afc_learning_rate = DEFAULT_AFC_LEARNING_RATE;  // Скорость адаптации (подбирать экспериментально: 0.0005 ... 0.005)
 static float ticks_to_dac_gain = DEFAULT_TICKS_TO_DAC_GAIN;   // Коэффициент перевода тиков ошибки в единицы DAC (подбирать!)
-
+static float filtered_period_ticks = (float)TARGET_PERIOD_33_TICKS;
 
 static float phase_rad = 0.0f;
 static float omega_rad_per_tick = 0.0f;
@@ -148,6 +148,11 @@ void pid_set_target_speed(uint8_t speed)
         target_period_ticks = TARGET_PERIOD_8_TICKS;
         zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_8;
     }
+
+    filtered_period_ticks = target_period_ticks; 
+    integral_term = 0; 
+    previous_filtered_period_ticks = 0;
+
     ESP_LOGI(TAG, "Target speed: %d RPM (period: %lu ticks = %lu us)", 
              speed, target_period_ticks, target_period_ticks / TICKS_PER_US);
 }
@@ -271,9 +276,19 @@ void lut_calculate_and_save(void)
 
     // 3. Вычисляем поправку: только ошибка датчика
     //    LUT[i] = полная ошибка - механическая ошибка
+    int64_t sum_sensor_error = 0;
     for (int i = 0; i < LUT_SIZE; i++) {
         int32_t sensor_error = e_avg[i];// - e_mech[i];
         lut_correction[i] = (int16_t)sensor_error;
+        sum_sensor_error += sensor_error;
+    }
+
+    // 4. центрируем значения LUT
+    int32_t avg_sensor_error = sum_sensor_error / LUT_SIZE;
+    for (int i = 0; i < LUT_SIZE; i++) {
+        
+        lut_correction[i] -= avg_sensor_error;
+        
     }
 
     // Сохранение в NVS
@@ -297,7 +312,7 @@ void pid_task(void *pvParameters)
     pulse_data_t pulse_data;
     uint32_t period_sum_ticks = 0;  // Сумма в тиках
     uint8_t pulse_count = 0;
-    float filtered_period_ticks = (float)TARGET_PERIOD_33_TICKS;
+    filtered_period_ticks = (float)TARGET_PERIOD_33_TICKS;
    
     
     static uint32_t packet_num = 0;
@@ -333,11 +348,10 @@ void pid_task(void *pvParameters)
                         }
                         lut_rev_count++;
                         
-                        if (lut_rev_count % MIN_CALIB_REVS == 0) {
+                        if (lut_rev_count == MIN_CALIB_REVS) {
                             ESP_LOGI(TAG, "LUT: %d valid revolutions", lut_rev_count);
-                            
-                            lut_calculate_and_save();
                             pid_set_mode(PID_MODE_LUT_ACTIVE);
+                            lut_calculate_and_save();
                             led_set_blink(200, 50, 5);
                             
                         }
@@ -396,7 +410,7 @@ void pid_task(void *pvParameters)
                     int32_t error_ticks = (int32_t)target_period_ticks - (int32_t)filtered_period_ticks;
                     
                     // 1. Интегральная составляющая
-                    integral_term += (int32_t)(error_ticks * Ki);  //  *1000 учтено в значении коэффициента Ki
+                    integral_term += (int32_t)(error_ticks * Ki);  
                     
                     if (integral_term > INTEGRAL_LIMIT_TICKS) integral_term = INTEGRAL_LIMIT_TICKS;
                     else if (integral_term < -INTEGRAL_LIMIT_TICKS) integral_term = -INTEGRAL_LIMIT_TICKS;
@@ -413,9 +427,7 @@ void pid_task(void *pvParameters)
                     // + Integral: накапливает поправку
                     // - Kd * derivative: если двигатель замедляется (derivative > 0), уменьшаем DAC, чтобы предотвратить это
                     int32_t pid_output = DEFAULT_DAC_VALUE 
-                                       - (int32_t)(Kp * error_ticks) 
-                                       - (integral_term / 40000)
-                                       - (int32_t)(Kd * derivative_ticks);
+                                       - ((int32_t)(Kp * error_ticks) + (integral_term) + (int32_t)(Kd * derivative_ticks)) / TICS_TO_DAC_SCALE;
                     
                                        
                     // =========================================================

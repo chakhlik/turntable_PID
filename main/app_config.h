@@ -27,6 +27,7 @@
 #define ZERO_MARK_THRESHOLD_TICKS_33 400000                // (10000 * TICKS_PER_US) Порог для определения нулевой метки в тиках (10000 мкс * 40 тиков/мкс = 400 000 тиков)
 #define ZERO_MARK_THRESHOLD_TICKS_45 340000
 #define ZERO_MARK_THRESHOLD_TICKS_8  1700000
+#define TICS_TO_DAC_SCALE       9                       // масштаб соответствия: 18000 тиков соответствуют 2000 ступеней DAC
 
 #define LUT_SIZE                287
 #define MIN_CALIB_REVS          16
