@@ -12,5 +12,6 @@ typedef struct {
 } pulse_data_t;
 
 extern QueueHandle_t xPulseQueue;
+extern uint64_t zero_mark_threshhold;
 
 void gptimer_capture_init(int gpio_num);

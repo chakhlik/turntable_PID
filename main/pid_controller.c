@@ -140,8 +140,13 @@ void pid_set_target_speed(uint8_t speed)
 {
     if (speed == 33) {
         target_period_ticks = TARGET_PERIOD_33_TICKS;
+        zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_33;
     } else if (speed == 45) {
         target_period_ticks = TARGET_PERIOD_45_TICKS;
+        zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_45;
+    } else if (speed == 8) {
+        target_period_ticks = TARGET_PERIOD_8_TICKS;
+        zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_8;
     }
     ESP_LOGI(TAG, "Target speed: %d RPM (period: %lu ticks = %lu us)", 
              speed, target_period_ticks, target_period_ticks / TICKS_PER_US);

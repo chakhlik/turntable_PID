@@ -10,7 +10,7 @@ static const char *TAG = "CAPTURE";
 static gptimer_handle_t gptimer = NULL;
 static uint64_t last_capture_ticks = 0;
 QueueHandle_t xPulseQueue = NULL;
-
+uint64_t zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_33;
 
 
 
@@ -28,7 +28,7 @@ static void IRAM_ATTR gpio_isr_handler(void* arg)
     data.period_ticks = period_ticks;
     data.is_zero_mark = false;
 
-    if (period_ticks > ZERO_MARK_THRESHOLD_TICKS) {
+    if (period_ticks > zero_mark_threshhold) {
         data.pulse_index = 0;
         data.is_zero_mark = true;
     } else {

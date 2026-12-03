@@ -23,7 +23,10 @@
 #define TICKS_PER_US            40
 #define TARGET_PERIOD_33_TICKS  250000                  // (6250 * TICKS_PER_US) 250000 тиков
 #define TARGET_PERIOD_45_TICKS  185200                  // (4630 * TICKS_PER_US) 185200 тиков
-#define ZERO_MARK_THRESHOLD_TICKS 400000                // (10000 * TICKS_PER_US) Порог для определения нулевой метки в тиках (10000 мкс * 40 тиков/мкс = 400 000 тиков)
+#define TARGET_PERIOD_8_TICKS   1000000                  // (33 * 4) 1000000 тиков
+#define ZERO_MARK_THRESHOLD_TICKS_33 400000                // (10000 * TICKS_PER_US) Порог для определения нулевой метки в тиках (10000 мкс * 40 тиков/мкс = 400 000 тиков)
+#define ZERO_MARK_THRESHOLD_TICKS_45 340000
+#define ZERO_MARK_THRESHOLD_TICKS_8  1700000
 
 #define LUT_SIZE                287
 #define MIN_CALIB_REVS          16
