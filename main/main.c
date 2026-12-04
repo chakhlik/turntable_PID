@@ -77,6 +77,10 @@ void app_main(void)
     // 8. Инициализация кнопок
     button_handler_init();
     button_handler_start();
+
+    // 9. загрузка таблиц LUT из NVRAM
+    lut_load_from_nvs();
+
     
     // Задачи
     xTaskCreatePinnedToCore(

@@ -12,7 +12,9 @@ typedef enum {
     PID_MODE_LUT_ACTIVE,       // Режим работы PID с компенсацией по LUT
     PID_MODE_OFF_LUT_ACTIVE,   // Режим работы без стабилизации с компенсацией по LUT
     AFC_OFF,                   // AFC отключен
-    AFC_ON                     // AFC активирован
+    AFC_ON,                    // AFC активирован
+    MECH_OFF,                  // исключить механическую ошибку из LUT
+    MECH_ON                    // добавить механическую ошибку в LUT
 } pid_mode_t;
 
 typedef enum {

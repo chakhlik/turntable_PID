@@ -32,6 +32,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
             esp_mqtt_client_subscribe(client, "turntable/afc", 1);
             esp_mqtt_client_subscribe(client, "turntable/afc_l_rate", 1);
             esp_mqtt_client_subscribe(client, "turntable/afc_gain", 1);
+            esp_mqtt_client_subscribe(client, "turntable/lut_type", 1);
             break;
             
         case MQTT_EVENT_DISCONNECTED:
@@ -73,6 +74,12 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                 } else if (strncmp(event->data, "OFF", event->data_len) == 0) {
                     pid_set_mode(AFC_OFF);
                 } 
+            } else if (strncmp(event->topic, "turntable/lut_type", event->topic_len) == 0) {
+                if (strncmp(event->data, "ON", event->data_len) == 0) {
+                    pid_set_mode(MECH_ON);
+                } else if (strncmp(event->data, "OFF", event->data_len) == 0) {
+                    pid_set_mode(MECH_OFF);
+                }
             } else if (strncmp(event->topic, "turntable/tlm_type", event->topic_len) == 0) {
                 if (strncmp(event->data, "RAW", event->data_len) == 0) {
                     current_tlm = TLM_TYPE_RAW;
