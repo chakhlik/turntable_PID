@@ -33,13 +33,13 @@
 #define MIN_CALIB_REVS          16
 #define LUT_FILTER_WINDOW       16
 
-#define INTEGRAL_LIMIT_TICKS    18000 // максимально отрабатываемое DAC значение ошибки в тиках
+#define INTEGRAL_LIMIT_TICKS    9000 // максимально отрабатываемое DAC значение ошибки в тиках
 #define DAC_MIN                 2
 #define DAC_MAX                 4094
 
 // --- Default PID Coefficients ---
-#define DEFAULT_KP              0.035f
-#define DEFAULT_KI              25.0f    
+#define DEFAULT_KP              2.5f
+#define DEFAULT_KI              0.012f    
 #define DEFAULT_KD              0.0f
 #define DEFAULT_FILTER_ALPHA    0.1f
 

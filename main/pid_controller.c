@@ -233,12 +233,12 @@ void lut_load_from_nvs(void)
 
         // Загрузка e_mech
         required_size = sizeof(e_mech_16);
-        err = nvs_get_blob(nvs, "e_mech_16", e_mech_16, &required_size);
+        err = nvs_get_blob(nvs, "e_mech", e_mech_16, &required_size);
         if (err == ESP_OK) {
             ESP_LOGI(TAG, "e_mech loaded from NVS (%d bytes)", required_size);
         } else {
             ESP_LOGW(TAG, "No e_mech data in NVS");
-            memset(lut_correction, 0, sizeof(lut_correction));
+            memset(e_mech_16, 0, sizeof(e_mech_16));
         }
 
         nvs_close(nvs);
@@ -298,11 +298,11 @@ void lut_calculate_and_save(void)
     }
 
     // 3. центрируем значения LUT
-    int32_t avg_sensor_error = sum_sensor_error / (LUT_SIZE - 1);
+    int64_t avg_sensor_error = sum_sensor_error / (LUT_SIZE - 1);
     for (int i = 0; i < LUT_SIZE; i++) {
         
         lut_correction[i] -= (int16_t)avg_sensor_error;
-        e_avg[i] -= avg_sensor_error;
+        e_avg[i] -= (int32_t)avg_sensor_error;
     }
 
     // 4. Применяем пространственный ФНЧ к ошибке (временно исключено)
@@ -420,7 +420,7 @@ void pid_task(void *pvParameters)
             if (lut_running) {
                 corrected_period_ticks -= lut_correction[current_pulse_index];
                 if (lut_w_mech) {
-                    corrected_period_ticks -= e_mech_16[current_pulse_index];
+                    corrected_period_ticks += e_mech_16[current_pulse_index];
                 }
             }
 
