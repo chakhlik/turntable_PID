@@ -247,7 +247,7 @@ void lut_load_from_nvs(void)
 
 // Функция низкочастотной фильтрации в пространственной области
 // Использует скользящее среднее с циклическим буфером
-static void spatial_lowpass_filter(int16_t* input, int32_t* output, int size, int window_size)
+static void spatial_lowpass_filter(int32_t* input, int32_t* output, int size, int window_size)
 {
     int half_window = window_size / 2;
     
@@ -301,14 +301,14 @@ void lut_calculate_and_save(void)
     int32_t avg_sensor_error = sum_sensor_error / (LUT_SIZE - 1);
     for (int i = 0; i < LUT_SIZE; i++) {
         
-        lut_correction[i] -= avg_sensor_error;
-        
+        lut_correction[i] -= (int16_t)avg_sensor_error;
+        e_avg[i] -= avg_sensor_error;
     }
 
     // 4. Применяем пространственный ФНЧ к ошибке (временно исключено)
     //    Получаем механическую составляющую ошибки
     int32_t e_mech[LUT_SIZE];
-    spatial_lowpass_filter(lut_correction, e_mech, LUT_SIZE, LUT_FILTER_WINDOW);
+    spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, LUT_FILTER_WINDOW);
 
     // Сохраняем e_mech (с преобразованием int32 -> int16)
     for (int i = 0; i < LUT_SIZE; i++) {
@@ -390,7 +390,7 @@ void pid_task(void *pvParameters)
                             ESP_LOGI(TAG, "LUT: %d valid revolutions", lut_rev_count);
                             pid_set_mode(PID_MODE_LUT_ACTIVE);
                             lut_calculate_and_save();
-                            led_set_blink(200, 50, 5);
+                            led_set_blink(100, 50, 3);
                             
                         }
                     }
