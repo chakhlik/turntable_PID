@@ -7,4 +7,4 @@ idf_component_register(SRCS "wifi_ap.c" "led_indicator.c" "mcpwm_capture.c" "pid
                               "udp_telemetry.c"
                               "button_handler.c"
                        INCLUDE_DIRS "."
-                       REQUIRES esp_wifi esp_event esp_netif mqtt driver nvs_flash freertos)
+                       REQUIRES esp_wifi esp_event esp_netif mqtt driver esp_driver_mcpwm esp_driver_gpio nvs_flash freertos)

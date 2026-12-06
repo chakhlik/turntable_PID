@@ -63,6 +63,7 @@ void pid_init(void)
     dac_set_value(2048);
     nvs_flash_init();
     
+    xPulseQueue = xQueueCreate(32, sizeof(pulse_data_t));
     xTelemetryQueue = xQueueCreate(64, sizeof(telemetry_data_t));
 
     // === Инициализация ADC1 для синхронного измерения ===
@@ -347,6 +348,7 @@ void lut_calculate_and_save(void)
 
 void pid_task(void *pvParameters)
 {
+    mcpwm_capture_init(CAPTURE_GPIO_NUM);
     pulse_data_t pulse_data;
     uint32_t period_sum_ticks = 0;  // Сумма в тиках
     uint8_t pulse_count = 0;

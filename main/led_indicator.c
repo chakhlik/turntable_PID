@@ -1,6 +1,10 @@
 #include "led_indicator.h"
 #include "driver/gpio.h"
 #include "driver/ledc.h" 
+#include "driver/mcpwm_timer.h"
+#include "driver/mcpwm_oper.h"
+#include "driver/mcpwm_cmpr.h"
+#include "driver/mcpwm_gen.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -18,11 +22,16 @@ static volatile int64_t blink_start_time_us = 0;
 static volatile bool led_state = false;
 
 
-// --- Конфигурация стробоскопа (Аппаратный ШИМ) ---
-#define STROBE_LEDC_TIMER      LEDC_TIMER_0
-#define STROBE_LEDC_MODE       LEDC_LOW_SPEED_MODE
-#define STROBE_LEDC_CHANNEL    LEDC_CHANNEL_0
+// --- Конфигурация стробоскопа (MCPWM) ---
+#define STROBE_MCPWM_GROUP_ID      0
+#define STROBE_TIMER_RES_HZ        1000000  // 1 МГц (1 тик = 1 мкс)
+#define STROBE_PERIOD_50HZ_TICKS   20000    // 1 000 000 / 50 = 20000 мкс (точно 50.000 Гц)
+#define STROBE_PERIOD_60HZ_TICKS   16667    // 1 000 000 / 60 = 16666.67 мкс (59.9988 Гц)
 
+static mcpwm_timer_handle_t strobe_timer = NULL;
+static mcpwm_oper_handle_t strobe_oper = NULL;
+static mcpwm_cmpr_handle_t strobe_cmpr = NULL;
+static mcpwm_gen_handle_t strobe_gen = NULL;
 static strobe_mode_t current_strobe_mode = STROBE_MODE_OFF;
 
 void led_init(void)
@@ -158,68 +167,87 @@ void led_task_start(void)
 
 
 // ==========================================
-// Функции стробоскопа (Аппаратный ШИМ)
+// Функции стробоскопа (Аппаратный MCPWM, тактирование от кварца)
 // ==========================================
 
 void strobe_led_init(void)
 {
-    // 1. Настройка таймера ШИМ (10 бит разрешения = 1024 градации яркости)
-    ledc_timer_config_t ledc_timer = {
-        .speed_mode = STROBE_LEDC_MODE,
-        .timer_num = STROBE_LEDC_TIMER,
-        .duty_resolution = LEDC_TIMER_10_BIT,
-        .freq_hz = 50, // Начальная частота (будет перезаписана при установке режима)
-        .clk_cfg = LEDC_AUTO_CLK
+    // 1. Создаём таймер MCPWM (тактируется от кварцевого PLL 160 МГц -> делитель до 1 МГц)
+    mcpwm_timer_config_t timer_config = {
+        .group_id = STROBE_MCPWM_GROUP_ID,
+        .clk_src = MCPWM_TIMER_CLK_SRC_DEFAULT, // PLL_F160M (кварцевая стабильность)
+        .resolution_hz = STROBE_TIMER_RES_HZ,
+        .period_ticks = STROBE_PERIOD_50HZ_TICKS,
+        .count_mode = MCPWM_TIMER_COUNT_MODE_UP,
     };
-    ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
+    ESP_ERROR_CHECK(mcpwm_new_timer(&timer_config, &strobe_timer));
 
-    // 2. Настройка канала ШИМ
-    ledc_channel_config_t ledc_channel = {
-        .speed_mode = STROBE_LEDC_MODE,
-        .channel = STROBE_LEDC_CHANNEL,
-        .timer_sel = STROBE_LEDC_TIMER,
-        .intr_type = LEDC_INTR_DISABLE,
-        .gpio_num = STROBE_GPIO,
-        .duty = 0,
-        .hpoint = 0
+    // 2. Создаём оператор и связываем его с таймером
+    mcpwm_operator_config_t oper_config = {
+        .group_id = STROBE_MCPWM_GROUP_ID,
     };
-    ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
-    
-    // Гарантируем выключенное состояние при старте
-    ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, 0);
-    ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
-    
-    ESP_LOGI(TAG, "Strobe LED (GPIO %d) initialized with hardware PWM", STROBE_GPIO);
+    ESP_ERROR_CHECK(mcpwm_new_operator(&oper_config, &strobe_oper));
+    ESP_ERROR_CHECK(mcpwm_operator_connect_timer(strobe_oper, strobe_timer));
+
+    // 3. Создаём компаратор для управления длительностью вспышки
+    mcpwm_comparator_config_t cmpr_config = {
+        .flags.update_cmp_on_tez = true, // Обновление скважности синхронно в начале периода (без глитчей)
+    };
+    ESP_ERROR_CHECK(mcpwm_new_comparator(strobe_oper, &cmpr_config, &strobe_cmpr));
+    ESP_ERROR_CHECK(mcpwm_comparator_set_compare_value(strobe_cmpr, 0));
+
+    // 4. Создаём генератор на STROBE_GPIO (GPIO 6)
+    mcpwm_generator_config_t gen_config = {
+        .gen_gpio_num = STROBE_GPIO,
+    };
+    ESP_ERROR_CHECK(mcpwm_new_generator(strobe_oper, &gen_config, &strobe_gen));
+
+    // Настраиваем действия генератора:
+    // В начале периода (TEZ) -> HIGH, при совпадении с компаратором -> LOW
+    ESP_ERROR_CHECK(mcpwm_generator_set_action_on_timer_event(
+        strobe_gen,
+        MCPWM_GEN_TIMER_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, MCPWM_TIMER_EVENT_EMPTY, MCPWM_GEN_ACTION_HIGH)));
+    ESP_ERROR_CHECK(mcpwm_generator_set_action_on_compare_event(
+        strobe_gen,
+        MCPWM_GEN_COMPARE_EVENT_ACTION(MCPWM_TIMER_DIRECTION_UP, strobe_cmpr, MCPWM_GEN_ACTION_LOW)));
+
+    // При старте принудительно удерживаем выход в LOW (стробоскоп выключен)
+    ESP_ERROR_CHECK(mcpwm_generator_set_force_level(strobe_gen, 0, true));
+
+    // Запускаем таймер
+    ESP_ERROR_CHECK(mcpwm_timer_enable(strobe_timer));
+    ESP_ERROR_CHECK(mcpwm_timer_start_stop(strobe_timer, MCPWM_TIMER_START_NO_STOP));
+
+    ESP_LOGI(TAG, "Strobe LED (GPIO %d) initialized with crystal-locked MCPWM", STROBE_GPIO);
 }
 
 void strobe_led_set_mode(strobe_mode_t mode, uint8_t duty_percent)
 {
     current_strobe_mode = mode;
-    
-    // Ограничиваем скважность корректными значениями
-    if (duty_percent > 100) duty_percent = 100;
-    if (duty_percent < 1 && mode != STROBE_MODE_OFF) duty_percent = 1;
 
-    uint32_t duty = 0;
-    uint32_t freq = 50;
-
-    if (mode == STROBE_MODE_OFF) {
-        duty = 0;
-    } else {
-        freq = (mode == STROBE_MODE_50HZ) ? 50 : 60;
-        // Рассчитываем значение duty для 10-битного разрешения (макс. 1023)
-        duty = (1023 * duty_percent) / 100;
-    }
-
-    // Применяем настройки к аппаратному таймеру
-    if (mode != STROBE_MODE_OFF) {
-        ledc_set_freq(STROBE_LEDC_MODE, STROBE_LEDC_TIMER, freq);
-        ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, duty);
-        ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
-        ESP_LOGI(TAG, "Strobe: %lu Hz, Duty: %u%%", freq, duty_percent);
-    } else {
-        ledc_set_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL, 0);
-        ledc_update_duty(STROBE_LEDC_MODE, STROBE_LEDC_CHANNEL);
+    if (mode == STROBE_MODE_OFF || duty_percent == 0) {
+        // Аппаратно фиксируем уровень 0 на выходе (ни одного паразитного импульса)
+        ESP_ERROR_CHECK(mcpwm_comparator_set_compare_value(strobe_cmpr, 0));
+        ESP_ERROR_CHECK(mcpwm_generator_set_force_level(strobe_gen, 0, true));
         ESP_LOGI(TAG, "Strobe: OFF");
+        return;
     }
+
+    if (duty_percent > 100) {
+        duty_percent = 100;
+    }
+
+    uint32_t period_ticks = (mode == STROBE_MODE_50HZ) ? STROBE_PERIOD_50HZ_TICKS : STROBE_PERIOD_60HZ_TICKS;
+    uint32_t cmp_ticks = (period_ticks * duty_percent) / 100;
+
+    // Обновляем период (50 Гц или 60 Гц) и порог компаратора
+    ESP_ERROR_CHECK(mcpwm_timer_set_period(strobe_timer, period_ticks));
+    ESP_ERROR_CHECK(mcpwm_comparator_set_compare_value(strobe_cmpr, cmp_ticks));
+
+    // Снимаем принудительную блокировку выхода (значение -1 отключает force level)
+    ESP_ERROR_CHECK(mcpwm_generator_set_force_level(strobe_gen, -1, true));
+
+    ESP_LOGI(TAG, "Strobe: %s, Duty: %u%% (%lu us / %lu us)",
+             (mode == STROBE_MODE_50HZ) ? "50.00 Hz" : "60.00 Hz",
+             duty_percent, cmp_ticks, period_ticks);
 }

@@ -1,79 +1,101 @@
 #include "app_config.h"
 #include "mcpwm_capture.h"
-#include "driver/gptimer.h"
-#include "driver/gpio.h"
+#include "driver/mcpwm_cap.h"
+#include "driver/gpio_filter.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 
-static const char *TAG = "CAPTURE";
+static const char *TAG = "MCPWM_CAP";
 
-static gptimer_handle_t gptimer = NULL;
-static uint64_t last_capture_ticks = 0;
+static mcpwm_cap_timer_handle_t cap_timer = NULL;
+static mcpwm_cap_channel_handle_t cap_chan = NULL;
+static gpio_glitch_filter_handle_t glitch_filter = NULL;
+
 QueueHandle_t xPulseQueue = NULL;
 uint64_t zero_mark_threshhold = ZERO_MARK_THRESHOLD_TICKS_33;
 
-
-
-static void IRAM_ATTR gpio_isr_handler(void* arg)
+static bool IRAM_ATTR mcpwm_capture_cb(mcpwm_cap_channel_handle_t chan,
+                                       const mcpwm_capture_event_data_t *edata,
+                                       void *user_data)
 {
-    uint64_t current_ticks;
-    // Читаем текущее значение 64-битного таймера. 
-    // Эта функция безопасна для вызова из ISR, так как это простое чтение регистра.
-    gptimer_get_raw_count(gptimer, &current_ticks);
-    
-    uint32_t period_ticks = (uint32_t)(current_ticks - last_capture_ticks);
-    last_capture_ticks = current_ticks;
+    static uint32_t last_cap_ticks = 0;
+    static bool first_edge = true;
+    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
+
+    uint32_t current_ticks = edata->cap_value;
+
+    if (first_edge) {
+        last_cap_ticks = current_ticks;
+        first_edge = false;
+        return false;
+    }
+
+    // Аппаратная разница в тиках 80 МГц (12.5 нс).
+    // Переполнение 32-битного счётчика (раз в ~53.68 сек) обрабатывается корректно.
+    uint32_t period_ticks = current_ticks - last_cap_ticks;
+    last_cap_ticks = current_ticks;
 
     pulse_data_t data;
     data.period_ticks = period_ticks;
-    data.is_zero_mark = false;
+    data.pulse_index = 0;
+    data.is_zero_mark = (period_ticks > (uint32_t)zero_mark_threshhold);
 
-    if (period_ticks > zero_mark_threshhold) {
-        data.pulse_index = 0;
-        data.is_zero_mark = true;
-    } else {
-        data.pulse_index = 0; // Индекс будет корректно пересчитан в pid_task
+    if (xPulseQueue != NULL) {
+        xQueueSendFromISR(xPulseQueue, &data, &xHigherPriorityTaskWoken);
     }
 
-    BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    xQueueSendFromISR(xPulseQueue, &data, &xHigherPriorityTaskWoken);
-    
-    if (xHigherPriorityTaskWoken) {
-        portYIELD_FROM_ISR();
-    }
+    return (xHigherPriorityTaskWoken == pdTRUE);
 }
 
-void gptimer_capture_init(int gpio_num)
+void mcpwm_capture_init(int gpio_num)
 {
-    ESP_LOGI(TAG, "Initializing GPTimer Capture on GPIO %d", gpio_num);
+    ESP_LOGI(TAG, "Initializing MCPWM Capture on GPIO %d (Core %d)", gpio_num, xPortGetCoreID());
 
-    xPulseQueue = xQueueCreate(32, sizeof(pulse_data_t));
+    if (xPulseQueue == NULL) {
+        xPulseQueue = xQueueCreate(32, sizeof(pulse_data_t));
+    }
 
-    // Настраиваем 64-битный таймер с частотой 40 МГц (1 тик = 25 нс)
-    gptimer_config_t timer_config = {
-        .clk_src = GPTIMER_CLK_SRC_DEFAULT, // APB 80 МГц
-        .direction = GPTIMER_COUNT_UP,
-        .resolution_hz = 40 * 1000 * 1000,  // 40 МГц (1 тик = 25 нс)
+    // 1. Аппаратный фильтр глитчей на пине (отсекает иголки < 25 нс после 74HC14)
+    gpio_pin_glitch_filter_config_t filter_cfg = {
+        .clk_src = GLITCH_FILTER_CLK_SRC_DEFAULT,
+        .gpio_num = gpio_num,
     };
-    ESP_ERROR_CHECK(gptimer_new_timer(&timer_config, &gptimer));
+    ESP_ERROR_CHECK(gpio_new_pin_glitch_filter(&filter_cfg, &glitch_filter));
+    ESP_ERROR_CHECK(gpio_glitch_filter_enable(glitch_filter));
 
-    // Запускаем таймер (он будет свободно считать, переполнение через ~3600 лет)
-    ESP_ERROR_CHECK(gptimer_enable(gptimer));
-    ESP_ERROR_CHECK(gptimer_start(gptimer));
-
-    // Настраиваем GPIO на вход с прерыванием по нарастающему фронту
-    gpio_config_t io_conf = {
-        .intr_type = GPIO_INTR_POSEDGE, // Используйте GPIO_INTR_ANYEDGE, если у вас другой тип сигнала
-        .mode = GPIO_MODE_INPUT,
-        .pin_bit_mask = (1ULL << gpio_num),
-        .pull_down_en = 0,
-        .pull_up_en = 1,
+    // 2. Создаём таймер захвата MCPWM (APB 80 МГц -> 12.5 нс)
+    mcpwm_capture_timer_config_t timer_cfg = {
+        .clk_src = MCPWM_CAPTURE_CLK_SRC_DEFAULT,
+        .group_id = 0,
     };
-    gpio_config(&io_conf);
+    ESP_ERROR_CHECK(mcpwm_new_capture_timer(&timer_cfg, &cap_timer));
 
-    // Устанавливаем обработчик прерывания с высоким приоритетом и в IRAM
-    gpio_install_isr_service(ESP_INTR_FLAG_IRAM | ESP_INTR_FLAG_LEVEL3);
-    gpio_isr_handler_add(gpio_num, gpio_isr_handler, NULL);
+    // 3. Создаём канал захвата по нарастающему фронту
+    // Подтяжки отключены, так как выход 74HC14 — активный push-pull
+    mcpwm_capture_channel_config_t chan_cfg = {
+        .gpio_num = gpio_num,
+        .prescale = 1,
+        .flags.pos_edge = true,
+        .flags.neg_edge = false,
+        .flags.pull_up = false,
+        .flags.pull_down = false,
+    };
+    ESP_ERROR_CHECK(mcpwm_new_capture_channel(cap_timer, &chan_cfg, &cap_chan));
 
-    ESP_LOGI(TAG, "GPTimer Capture initialized. Resolution: 25 ns (40 MHz)");
+    // 4. Регистрируем колбэк захвата
+    mcpwm_capture_event_callbacks_t cbs = {
+        .on_cap = mcpwm_capture_cb,
+    };
+    ESP_ERROR_CHECK(mcpwm_capture_channel_register_event_callbacks(cap_chan, &cbs, NULL));
+
+    // 5. Включаем канал и запускаем таймер
+    ESP_ERROR_CHECK(mcpwm_capture_channel_enable(cap_chan));
+    ESP_ERROR_CHECK(mcpwm_capture_timer_enable(cap_timer));
+    ESP_ERROR_CHECK(mcpwm_capture_timer_start(cap_timer));
+
+    uint32_t clk_hz = 0;
+    ESP_ERROR_CHECK(mcpwm_capture_timer_get_resolution(cap_timer, &clk_hz));
+    ESP_LOGI(TAG, "MCPWM Capture initialized. Resolution: %lu Hz (%.1f ns)", 
+             clk_hz, 1000000000.0f / (float)clk_hz);
 }

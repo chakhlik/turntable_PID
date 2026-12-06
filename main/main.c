@@ -66,7 +66,7 @@ void app_main(void)
     // 5. Capture
     // Было: mcpwm_capture_init(GPIO_NUM_19);
     // Стало:
-    gptimer_capture_init(CAPTURE_GPIO_NUM);
+    //gptimer_capture_init(CAPTURE_GPIO_NUM); перенесено в pid_controller
     
     // 6. FSM
     fsm_init();
