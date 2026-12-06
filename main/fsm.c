@@ -197,6 +197,7 @@ void fsm_task(void *pvParameters)
             }
         }
         
+        lut_nvs_save();
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }

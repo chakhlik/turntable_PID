@@ -15,3 +15,5 @@ extern QueueHandle_t xPulseQueue;
 extern uint64_t zero_mark_threshhold;
 
 void mcpwm_capture_init(int gpio_num);
+void mcpwm_capture_pause(void);
+void mcpwm_capture_resume(void);

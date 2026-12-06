@@ -55,13 +55,15 @@ static uint16_t current_pulse_index = 0;
 static uint16_t pulses_since_zero = 0;
 static uint16_t current_adc = 0;
 
+static volatile bool nvs_save_pending = false;           // флаг готовности записи в NVRAM
+
 void pid_init(void)
 {
     ESP_LOGI(TAG, "PID controller initialized (ticks mode)");
     ESP_LOGI(TAG, "Target period: %lu ticks (%lu us)", 
              TARGET_PERIOD_33_TICKS, TARGET_PERIOD_33_TICKS / TICKS_PER_US);
     dac_set_value(2048);
-    nvs_flash_init();
+    //nvs_flash_init();
     
     xPulseQueue = xQueueCreate(32, sizeof(pulse_data_t));
     xTelemetryQueue = xQueueCreate(64, sizeof(telemetry_data_t));
@@ -282,20 +284,17 @@ void lut_calculate_and_save(void)
         int32_t avg_period_ticks = lut_sum[i] / lut_rev_count;
         
         // Для нулевого индекса вычитаем 2×target (т.к. нулевая метка = 2 импульса)
-        if (i == 0) {
-            e_avg[i] = (int32_t)(avg_period_ticks - 2 * target_period_ticks);
-        } else {
-            e_avg[i] = (int32_t)(avg_period_ticks - target_period_ticks);
-        }
+        e_avg[i] = (i == 0)
+            ? (int32_t)(avg_period_ticks - 2 * target_period_ticks)
+            : (int32_t)(avg_period_ticks - target_period_ticks);
     }
 
     // 2. Вычисляем поправку: только ошибка датчика
     //    LUT[i] = полная ошибка - механическая ошибка
     int64_t sum_sensor_error = 0;
     for (int i = 0; i < LUT_SIZE; i++) {
-        int32_t sensor_error = e_avg[i];// - e_mech[i];
-        lut_correction[i] = (int16_t)sensor_error;
-        if (i > 0) {sum_sensor_error += sensor_error;}
+        lut_correction[i] = (int16_t)e_avg[i];
+        if (i > 0) sum_sensor_error += e_avg[i];
     }
 
     // 3. центрируем значения LUT
@@ -318,32 +317,40 @@ void lut_calculate_and_save(void)
         else e_mech_16[i] = (int16_t)e_mech[i];
     }
 
-    // Сохранение в NVS
-    nvs_handle_t nvs;
-    esp_err_t err = nvs_open("ttable_lut", NVS_READWRITE, &nvs);
-    if (err == ESP_OK) {
-        err = nvs_set_blob(nvs, "lut_corr", lut_correction, sizeof(lut_correction));
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "lut_correction prepared for NVS");
-        }
-        err = nvs_set_blob(nvs, "e_mech", e_mech_16, sizeof(e_mech_16));
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "e_mech prepared for NVS");
-        }
-        // ОДИН коммит для обеих таблиц (экономия ресурса Flash)
-        err = nvs_commit(nvs);
-        if (err == ESP_OK) {
-            ESP_LOGI(TAG, "Both LUT tables saved to NVS successfully");
-            ESP_LOGI(TAG, "  lut_correction: %d bytes", (int)sizeof(lut_correction));
-            ESP_LOGI(TAG, "  e_mech: %d bytes", (int)sizeof(e_mech_16));
-        } else {
-            ESP_LOGE(TAG, "NVS commit failed: %s", esp_err_to_name(err));
-        }
-        nvs_close(nvs);
-    }
+
 
     memset(lut_sum, 0, sizeof(lut_sum));
     lut_rev_count = 0;
+    // Ставим флаг для фоновой записи в NVS
+    nvs_save_pending = true;
+
+}
+
+// Запись во Flash (вызывать из fsm_task или отдельной задачи на Core 0!)
+void lut_nvs_save(void)
+{
+    if (!nvs_save_pending) return;
+    nvs_save_pending = false;
+
+    // Копируем буферы на стек, чтобы PID мог спокойно их читать во время записи во Flash
+    int16_t corr_copy[LUT_SIZE];
+    int16_t mech_copy[LUT_SIZE];
+    memcpy(corr_copy, lut_correction, sizeof(corr_copy));
+    memcpy(mech_copy, e_mech_16, sizeof(mech_copy));
+
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open("ttable_lut", NVS_READWRITE, &nvs);
+    if (err == ESP_OK) {
+        nvs_set_blob(nvs, "lut_corr", corr_copy, sizeof(corr_copy));
+        nvs_set_blob(nvs, "e_mech", mech_copy, sizeof(mech_copy));
+        err = nvs_commit(nvs);
+        nvs_close(nvs);
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "LUT tables saved to NVS successfully");
+        } else {
+            ESP_LOGE(TAG, "NVS commit failed: %s", esp_err_to_name(err));
+        }
+    }
 }
 
 void pid_task(void *pvParameters)

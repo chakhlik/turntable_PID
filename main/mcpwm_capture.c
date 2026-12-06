@@ -99,3 +99,17 @@ void mcpwm_capture_init(int gpio_num)
     ESP_LOGI(TAG, "MCPWM Capture initialized. Resolution: %lu Hz (%.1f ns)", 
              clk_hz, 1000000000.0f / (float)clk_hz);
 }
+
+void mcpwm_capture_pause(void)
+{
+    if (cap_chan != NULL) {
+        mcpwm_capture_channel_disable(cap_chan);
+    }
+}
+
+void mcpwm_capture_resume(void)
+{
+    if (cap_chan != NULL) {
+        mcpwm_capture_channel_enable(cap_chan);
+    }
+}

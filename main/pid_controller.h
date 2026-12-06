@@ -50,6 +50,7 @@ float pid_get_ki(void);
 void lut_clear_ram(void);
 void lut_load_from_nvs(void);
 void lut_calculate_and_save(void);
+void lut_nvs_save(void);
 
 // Структура данных для телеметрии (после усреднения)
 typedef struct {
