@@ -96,7 +96,7 @@ void app_main(void)
     xTaskCreatePinnedToCore(
         pid_task,
         "pid_task",
-        4096,
+        8162,
         NULL,
         15,
         NULL,
@@ -106,7 +106,7 @@ void app_main(void)
     xTaskCreatePinnedToCore(
         fsm_task,
         "fsm_task",
-        4096,
+        8192,
         NULL,
         10,
         NULL,

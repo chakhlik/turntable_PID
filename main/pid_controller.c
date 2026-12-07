@@ -45,10 +45,10 @@ extern QueueHandle_t xPulseQueue;
 QueueHandle_t xTelemetryQueue = NULL;
 
 // === Переменные для LUT (в тиках) ===
-static int16_t lut_correction[LUT_SIZE] = {0};           // Поправки в тиках
-static int16_t e_mech_16[LUT_SIZE] = {0};                // механическая составляющая ошибки для поправок
-static int32_t lut_sum[LUT_SIZE] = {0};                  // Основной накопитель
-static int32_t temp_lut_sum[LUT_SIZE] = {0};             // Временный буфер
+static int32_t lut_correction[LUT_SIZE] = {0};           // Поправки в тиках
+static int32_t e_mech[LUT_SIZE] = {0};                // механическая составляющая ошибки для поправок
+static int64_t lut_sum[LUT_SIZE] = {0};                  // Основной накопитель
+static int64_t temp_lut_sum[LUT_SIZE] = {0};             // Временный буфер
 static uint16_t lut_rev_count = 0;
 
 static uint16_t current_pulse_index = 0;
@@ -235,13 +235,13 @@ void lut_load_from_nvs(void)
         }
 
         // Загрузка e_mech
-        required_size = sizeof(e_mech_16);
-        err = nvs_get_blob(nvs, "e_mech", e_mech_16, &required_size);
+        required_size = sizeof(e_mech);
+        err = nvs_get_blob(nvs, "e_mech", e_mech, &required_size);
         if (err == ESP_OK) {
             ESP_LOGI(TAG, "e_mech loaded from NVS (%d bytes)", required_size);
         } else {
             ESP_LOGW(TAG, "No e_mech data in NVS");
-            memset(e_mech_16, 0, sizeof(e_mech_16));
+            memset(e_mech, 0, sizeof(e_mech));
         }
 
         nvs_close(nvs);
@@ -285,7 +285,7 @@ void lut_calculate_and_save(void)
         
         // Для нулевого индекса вычитаем 2×target (т.к. нулевая метка = 2 импульса)
         e_avg[i] = (i == 0)
-            ? (int32_t)(avg_period_ticks - 2 * target_period_ticks)
+            ? (int32_t)(avg_period_ticks - 2 * target_period_ticks + LUT_ZERO_CORRECTION)
             : (int32_t)(avg_period_ticks - target_period_ticks);
     }
 
@@ -293,7 +293,7 @@ void lut_calculate_and_save(void)
     //    LUT[i] = полная ошибка - механическая ошибка
     int64_t sum_sensor_error = 0;
     for (int i = 0; i < LUT_SIZE; i++) {
-        lut_correction[i] = (int16_t)e_avg[i];
+        lut_correction[i] = (int32_t)e_avg[i];
         if (i > 0) sum_sensor_error += e_avg[i];
     }
 
@@ -301,21 +301,22 @@ void lut_calculate_and_save(void)
     int64_t avg_sensor_error = sum_sensor_error / (LUT_SIZE - 1);
     for (int i = 0; i < LUT_SIZE; i++) {
         
-        lut_correction[i] -= (int16_t)avg_sensor_error;
+        lut_correction[i] -= (int32_t)avg_sensor_error;
         e_avg[i] -= (int32_t)avg_sensor_error;
     }
 
     // 4. Применяем пространственный ФНЧ к ошибке (временно исключено)
     //    Получаем механическую составляющую ошибки
-    int32_t e_mech[LUT_SIZE];
+    //int32_t e_mech[LUT_SIZE];
+    memset(e_mech, 0, sizeof(e_mech));
     spatial_lowpass_filter(e_avg, e_mech, LUT_SIZE, LUT_FILTER_WINDOW);
 
     // Сохраняем e_mech (с преобразованием int32 -> int16)
-    for (int i = 0; i < LUT_SIZE; i++) {
-        if (e_mech[i] > 32767) e_mech_16[i] = 32767;
-        else if (e_mech[i] < -32768) e_mech_16[i] = -32768;
-        else e_mech_16[i] = (int16_t)e_mech[i];
-    }
+    //for (int i = 0; i < LUT_SIZE; i++) {
+    //    if (e_mech[i] > 32767) e_mech_16[i] = 32767;
+    //    else if (e_mech[i] < -32768) e_mech_16[i] = -32768;
+    //    else e_mech_16[i] = (int16_t)e_mech[i];
+    //}
 
 
 
@@ -333,10 +334,10 @@ void lut_nvs_save(void)
     nvs_save_pending = false;
 
     // Копируем буферы на стек, чтобы PID мог спокойно их читать во время записи во Flash
-    int16_t corr_copy[LUT_SIZE];
-    int16_t mech_copy[LUT_SIZE];
+    static int32_t corr_copy[LUT_SIZE];
+    static int32_t mech_copy[LUT_SIZE];
     memcpy(corr_copy, lut_correction, sizeof(corr_copy));
-    memcpy(mech_copy, e_mech_16, sizeof(mech_copy));
+    memcpy(mech_copy, e_mech, sizeof(mech_copy));
 
     nvs_handle_t nvs;
     esp_err_t err = nvs_open("ttable_lut", NVS_READWRITE, &nvs);
@@ -429,7 +430,7 @@ void pid_task(void *pvParameters)
             if (lut_running) {
                 corrected_period_ticks -= lut_correction[current_pulse_index];
                 if (lut_w_mech) {
-                    corrected_period_ticks += e_mech_16[current_pulse_index];
+                    corrected_period_ticks += e_mech[current_pulse_index];
                 }
             }
 

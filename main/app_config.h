@@ -32,6 +32,7 @@
 #define LUT_SIZE                287
 #define MIN_CALIB_REVS          16
 #define LUT_FILTER_WINDOW       16
+#define LUT_ZERO_CORRECTION     1280
 
 #define INTEGRAL_LIMIT_TICKS    18000 // максимально отрабатываемое DAC значение ошибки в тиках
 #define DAC_MIN                 2
