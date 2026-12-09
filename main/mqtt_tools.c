@@ -46,19 +46,7 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
             ESP_LOGI(TAG, "DATA=%.*s", event->data_len, event->data);
             
             // Обработка команд
-            if (strncmp(event->topic, "turntable/play", event->topic_len) == 0) {
-                if (strncmp(event->data, "ON", event->data_len) == 0) {
-                    fsm_event_play();
-                } else if (strncmp(event->data, "OFF", event->data_len) == 0) {
-                    fsm_event_stop();
-                }
-            } else if (strncmp(event->topic, "turntable/speed", event->topic_len) == 0) {
-                if (strncmp(event->data, "33", event->data_len) == 0) {
-                    fsm_event_speed_33();
-                } else if (strncmp(event->data, "45", event->data_len) == 0) {
-                    fsm_event_speed_45();
-                }
-            } else if (strncmp(event->topic, "turntable/pid_mode", event->topic_len) == 0) {
+            if (strncmp(event->topic, "turntable/pid_mode", event->topic_len) == 0) {
                 if (strncmp(event->data, "ON", event->data_len) == 0) {
                     pid_set_mode(PID_MODE_ON);
                 } else if (strncmp(event->data, "OFF", event->data_len) == 0) {

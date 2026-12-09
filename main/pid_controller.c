@@ -3,6 +3,7 @@
 #include "dac_control.h"
 #include "mcpwm_capture.h"
 #include "led_indicator.h"
+#include "fsm.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -144,6 +145,7 @@ void pid_set_mode(pid_mode_t mode)
     } else if (mode == MECH_ON) {
         lut_w_mech = true;
     }
+    
 }
 
 void pid_set_target_speed(uint8_t speed)
@@ -410,7 +412,8 @@ void pid_task(void *pvParameters)
                         
                         if (lut_rev_count == MIN_CALIB_REVS) {
                             ESP_LOGI(TAG, "LUT: %d valid revolutions", lut_rev_count);
-                            pid_set_mode(PID_MODE_LUT_ACTIVE);
+                            
+                            state_change_to(previous_state);
                             lut_calculate_and_save();
                             led_set_blink(100, 50, 3);
                             

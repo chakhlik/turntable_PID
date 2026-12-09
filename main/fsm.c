@@ -1,203 +1,283 @@
-#include "app_config.h"
+﻿#include "app_config.h"
 #include "fsm.h"
 #include "pid_controller.h"
 #include "dac_control.h"
-#include "mqtt_tools.h"
+#include "led_indicator.h"
 #include "esp_log.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "driver/gpio.h"
 
 static const char *TAG = "FSM";
 
-static fsm_state_t current_state = FSM_STATE_IDLE_33;
-static bool tonearm_outer_closed = false;
-static bool tonearm_inner_closed = false;
+fsm_state_t current_state = FSM_STATE_IDLE_33;
+fsm_state_t previous_state = FSM_STATE_IDLE_33;
 
-static const char* state_to_string(fsm_state_t state)
+// === Внутренняя функция: обновление физических выходов ===
+static void fsm_update_outputs(void)
 {
-    switch (state) {
-        case FSM_STATE_IDLE_33: return "idle_33";
-        case FSM_STATE_IDLE_45: return "idle_45";
-        case FSM_STATE_ON_33: return "on_33";
-        case FSM_STATE_ON_45: return "on_45";
-        case FSM_STATE_ROTATION_33: return "rotation_33";
-        case FSM_STATE_ROTATION_45: return "rotation_45";
-        default: return "unknown";
+    switch (current_state) {
+        case FSM_STATE_IDLE_33:
+            gpio_set_level(GPIO_PLAY, 0);
+            gpio_set_level(GPIO_S33, 1);
+            gpio_set_level(GPIO_S45, 0);
+            break;
+        case FSM_STATE_IDLE_45:
+            gpio_set_level(GPIO_PLAY, 0);
+            gpio_set_level(GPIO_S33, 0);
+            gpio_set_level(GPIO_S45, 1);
+            break;
+        case FSM_STATE_PLAY_33:
+            gpio_set_level(GPIO_PLAY, 1);
+            gpio_set_level(GPIO_S33, 1);
+            gpio_set_level(GPIO_S45, 0);
+            break;
+        case FSM_STATE_PLAY_45:
+            gpio_set_level(GPIO_PLAY, 1);
+            gpio_set_level(GPIO_S33, 0);
+            gpio_set_level(GPIO_S45, 1);
+            break;
+        case FSM_STATE_IDLE_8:
+            gpio_set_level(GPIO_PLAY, 0);
+            gpio_set_level(GPIO_S33, 1);  // Оба выхода High для 8 об/мин
+            gpio_set_level(GPIO_S45, 1);
+            break;
+        case FSM_STATE_PLAY_8:
+            gpio_set_level(GPIO_PLAY, 1);
+            gpio_set_level(GPIO_S33, 1);
+            gpio_set_level(GPIO_S45, 1);
+            break;
+        default:
+            // Для CALIBRATION, TELEMETRY, HTML_OPTIONS GPIO не меняются
+            break;
     }
 }
 
-static void set_state(fsm_state_t new_state)
+// === Внутренняя функция: управление стробоскопом ===
+static void fsm_update_strobe(void)
 {
-    current_state = new_state;
-    ESP_LOGI(TAG, "State changed to: %s", state_to_string(new_state));
-    
-    // Публикуем состояние в MQTT
-    char msg[64];
-    snprintf(msg, sizeof(msg), "{\"state\":\"%s\"}", state_to_string(new_state));
-    my_mqtt_client_publish("turntable/status", msg);
+    switch (current_state) {
+        case FSM_STATE_PLAY_33:
+        case FSM_STATE_PLAY_8:
+            // 33 1/3 и 8 1/3 об/мин → стробоскоп 50 Гц, скважность 10%
+            strobe_led_set_mode(STROBE_MODE_50HZ, 50);
+            break;
+        case FSM_STATE_PLAY_45:
+            // 45 об/мин → стробоскоп 60 Гц, скважность 10%
+            strobe_led_set_mode(STROBE_MODE_60HZ, 50);
+            break;
+        default:
+            // Во всех остальных режимах стробоскоп выключен
+            strobe_led_set_mode(STROBE_MODE_OFF, 50);
+            break;
+    }
 }
 
+// === Внутренняя функция: применение состояния (логика + индикация) ===
+static void fsm_apply_state(void)
+{
+    ESP_LOGI(TAG, "State changed to: %d", current_state);
+   
+    // 1. Обновляем GPIO только для основных 6 состояний
+    if (current_state <= FSM_STATE_PLAY_8) {
+        fsm_update_outputs();
+    }
+   
+    // 2. Обновляем стробоскоп
+    fsm_update_strobe();
+
+    // 3. Применяем логику режима
+    switch (current_state) {
+        case FSM_STATE_IDLE_33:
+            pid_set_target_speed(33);
+            pid_set_mode(PID_MODE_OFF);
+            dac_set_value(2048);
+            led_off();  
+            break;
+
+        case FSM_STATE_IDLE_45:
+            pid_set_target_speed(45);
+            pid_set_mode(PID_MODE_OFF);
+            dac_set_value(2048);
+            led_off();  
+            break;
+
+        case FSM_STATE_PLAY_33:
+            pid_set_target_speed(33);
+            lut_load_from_nvs();
+            pid_set_mode(PID_MODE_LUT_ACTIVE);
+            led_off();  
+            break;
+
+        case FSM_STATE_PLAY_45:
+            pid_set_target_speed(45);
+            lut_load_from_nvs();
+            pid_set_mode(PID_MODE_LUT_ACTIVE);
+            led_off();  
+            break;
+
+        case FSM_STATE_IDLE_8:
+            pid_set_target_speed(8);
+            pid_set_mode(PID_MODE_OFF);
+            dac_set_value(2048);
+            led_off();  
+            break;
+
+        case FSM_STATE_PLAY_8:
+            pid_set_target_speed(8);
+            lut_load_from_nvs();
+            pid_set_mode(PID_MODE_LUT_ACTIVE);
+            led_off();  
+            break;
+
+        case FSM_STATE_LUT_CALIBRATION:
+            dac_set_value(2048);
+            pid_set_mode(PID_MODE_LUT_CALIBRATION);
+            led_off();  
+            break;
+
+        case FSM_STATE_TELEMETRY:
+            led_blink_fast();  
+            pid_set_mode(PID_MODE_LUT_ACTIVE);
+            break;
+
+        case FSM_STATE_HTML_OPTIONS:
+            led_on(); 
+            break;
+    }
+}
+
+// === Инициализация FSM ===
 void fsm_init(void)
 {
-    set_state(FSM_STATE_IDLE_33);
-    dac_set_value(2048);
+    ESP_LOGI(TAG, "Initializing FSM and GPIOs...");
 
-    // 1. Настройка выходов (S33, S45, PLAY)
-    gpio_config_t out_conf = {
-        .pin_bit_mask = (1ULL << GPIO_S33) | (1ULL << GPIO_S45) | (1ULL << GPIO_PLAY),
+    // Настройка GPIO выходов
+    gpio_config_t io_conf = {
+        .intr_type = GPIO_INTR_DISABLE,
         .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE
+        .pin_bit_mask = (1ULL << GPIO_PLAY) | (1ULL << GPIO_S33) | (1ULL << GPIO_S45),
+        .pull_down_en = 0,
+        .pull_up_en = 0,
     };
-    gpio_config(&out_conf);
+    gpio_config(&io_conf);
 
-    // 2. Настройка входа для кнопки (BTN_PLAY)
-    gpio_config_t in_conf = {
-        .pin_bit_mask = (1ULL << BTN_PLAY_STOP_GPIO),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE, // Внутренняя подтяжка к 3.3В
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE    // Будем опрашивать в задаче
-    };
-    gpio_config(&in_conf);
-
-    // 3. Установка начального состояния: Idle33 (согласно ТЗ)
-    gpio_set_level(GPIO_S33, 1);    // Высокий уровень на S33
-    gpio_set_level(GPIO_S45, 0);    // Низкий уровень на S45
-    gpio_set_level(GPIO_PLAY, 0);   // Низкий уровень на Play (двигатель заблокирован)
-    
-    // Убедимся, что PID выключен при старте
-    pid_set_mode(PID_MODE_OFF);
-
-    ESP_LOGI(TAG, "GPIO initialized. System started in Idle33 state.");
-
-
-
-
+    // Начальное состояние: Idle33
+    current_state = FSM_STATE_IDLE_33;
+    previous_state = FSM_STATE_IDLE_33;
+   
+    fsm_apply_state();
+   
+    ESP_LOGI(TAG, "FSM initialized. Starting in IDLE_33");
 }
 
+// === Обработчик событий кнопок ===
+void fsm_handle_button_event(const button_event_data_t* event)
+{
+    if (event == NULL || event->event == BTN_EVENT_NONE) {
+        return;
+    }
+
+    // 1. Выход из специальных режимов (приоритетная проверка)
+    if (current_state == FSM_STATE_TELEMETRY || current_state == FSM_STATE_HTML_OPTIONS) {
+        if (event->button_id == BTN_ID_PLAY_STOP && event->event == BTN_EVENT_CLICK) {
+            ESP_LOGI(TAG, "Exiting special mode, returning to state: %d", previous_state);
+            current_state = previous_state;
+            fsm_apply_state();
+        }
+        return;
+    }
+
+    // 2. Одновременное нажатие (33 + 45)
+    if (event->event == BTN_EVENT_SYNC_PRESS) {
+        if ((event->button_id == BTN_ID_SPEED_33 && event->sync_button_id == BTN_ID_SPEED_45) ||
+            (event->button_id == BTN_ID_SPEED_45 && event->sync_button_id == BTN_ID_SPEED_33)) {
+           
+            if (current_state == FSM_STATE_IDLE_33 || current_state == FSM_STATE_IDLE_45) {
+                current_state = FSM_STATE_IDLE_8;
+            } else if (current_state == FSM_STATE_PLAY_33 || current_state == FSM_STATE_PLAY_45) {
+                current_state = FSM_STATE_PLAY_8;
+            }
+            fsm_apply_state();
+            return;
+        }
+    }
+
+    // 3. Одинарные нажатия (CLICK)
+    if (event->event == BTN_EVENT_CLICK) {
+        if (event->button_id == BTN_ID_PLAY_STOP) {
+            switch (current_state) {
+                case FSM_STATE_IDLE_33: current_state = FSM_STATE_PLAY_33; break;
+                case FSM_STATE_PLAY_33: current_state = FSM_STATE_IDLE_33; break;
+                case FSM_STATE_IDLE_45: current_state = FSM_STATE_PLAY_45; break;
+                case FSM_STATE_PLAY_45: current_state = FSM_STATE_IDLE_45; break;
+                case FSM_STATE_IDLE_8:  current_state = FSM_STATE_PLAY_8;  break;
+                case FSM_STATE_PLAY_8:  current_state = FSM_STATE_IDLE_8;  break;
+                default: break;
+            }
+            fsm_apply_state();
+        }
+        else if (event->button_id == BTN_ID_SPEED_33) {
+            if (current_state == FSM_STATE_IDLE_45) {
+                current_state = FSM_STATE_IDLE_33;
+                fsm_apply_state();
+            } else if (current_state == FSM_STATE_PLAY_45) {
+                current_state = FSM_STATE_PLAY_33;
+                fsm_apply_state();
+            }
+        }
+        else if (event->button_id == BTN_ID_SPEED_45) {
+            if (current_state == FSM_STATE_IDLE_33) {
+                current_state = FSM_STATE_IDLE_45;
+                fsm_apply_state();
+            } else if (current_state == FSM_STATE_PLAY_33) {
+                current_state = FSM_STATE_PLAY_45;
+                fsm_apply_state();
+            }
+        }
+    }
+
+    // 4. Длинное нажатие (LONG_PRESS_START)
+    if (event->event == BTN_EVENT_LONG_PRESS_START) {
+        if (event->button_id == BTN_ID_PLAY_STOP) {
+            if (current_state == FSM_STATE_IDLE_33 ||
+                current_state == FSM_STATE_IDLE_45 ||
+                current_state == FSM_STATE_IDLE_8) {
+                previous_state = current_state;
+                current_state = FSM_STATE_HTML_OPTIONS;
+                fsm_apply_state();
+            }
+            else if (current_state == FSM_STATE_PLAY_33 ||
+                     current_state == FSM_STATE_PLAY_45 ||
+                     current_state == FSM_STATE_PLAY_8) {
+                previous_state = current_state;
+                current_state = FSM_STATE_LUT_CALIBRATION;
+                fsm_apply_state();
+            }
+        }
+    }
+
+    // 5. Двойное нажатие (DOUBLE_CLICK)
+    if (event->event == BTN_EVENT_DOUBLE_CLICK) {
+        if (event->button_id == BTN_ID_SPEED_33 || event->button_id == BTN_ID_SPEED_45) {
+            if (current_state == FSM_STATE_PLAY_33 ||
+                current_state == FSM_STATE_PLAY_45 ||
+                current_state == FSM_STATE_PLAY_8) {
+                previous_state = current_state;
+                current_state = FSM_STATE_TELEMETRY;
+                fsm_apply_state();
+            }
+        }
+    }
+}
+
+// === Получение текущего состояния ===
 fsm_state_t fsm_get_state(void)
 {
     return current_state;
 }
 
-void fsm_event_play(void)
+void state_change_to(fsm_state_t new_state)
 {
-    ESP_LOGI(TAG, "Event: Play");
-    
-    switch (current_state) {
-        case FSM_STATE_IDLE_33:
-        case FSM_STATE_IDLE_45:
-            if (!tonearm_outer_closed && !tonearm_inner_closed) {
-                if (current_state == FSM_STATE_IDLE_33) {
-                    set_state(FSM_STATE_ROTATION_33);
-                } else {
-                    set_state(FSM_STATE_ROTATION_45);
-                }
-                pid_start();
-            } else {
-                if (current_state == FSM_STATE_IDLE_33) {
-                    set_state(FSM_STATE_ON_33);
-                } else {
-                    set_state(FSM_STATE_ON_45);
-                }
-            }
-            break;
-            
-        case FSM_STATE_ON_33:
-        case FSM_STATE_ON_45:
-        case FSM_STATE_ROTATION_33:
-        case FSM_STATE_ROTATION_45:
-            set_state(current_state == FSM_STATE_ON_33 || current_state == FSM_STATE_ROTATION_33 
-                     ? FSM_STATE_IDLE_33 : FSM_STATE_IDLE_45);
-            pid_stop();
-            dac_set_value(2048);
-            break;
-    }
-}
-
-void fsm_event_stop(void)
-{
-    fsm_event_play(); // Stop работает как toggle
-}
-
-void fsm_event_speed_33(void)
-{
-    ESP_LOGI(TAG, "Event: Speed 33");
-    
-    switch (current_state) {
-        case FSM_STATE_IDLE_33:
-        case FSM_STATE_ON_33:
-        case FSM_STATE_ROTATION_33:
-            // Уже 33, ничего не делаем
-            break;
-            
-        case FSM_STATE_IDLE_45:
-            set_state(FSM_STATE_IDLE_33);
-            break;
-            
-        case FSM_STATE_ON_45:
-            set_state(FSM_STATE_ON_33);
-            pid_set_target_speed(33);
-            break;
-            
-        case FSM_STATE_ROTATION_45:
-            set_state(FSM_STATE_ROTATION_33);
-            pid_set_target_speed(33);
-            break;
-    }
-}
-
-void fsm_event_speed_45(void)
-{
-    ESP_LOGI(TAG, "Event: Speed 45");
-    
-    switch (current_state) {
-        case FSM_STATE_IDLE_45:
-        case FSM_STATE_ON_45:
-        case FSM_STATE_ROTATION_45:
-            // Уже 45, ничего не делаем
-            break;
-            
-        case FSM_STATE_IDLE_33:
-            set_state(FSM_STATE_IDLE_45);
-            break;
-            
-        case FSM_STATE_ON_33:
-            set_state(FSM_STATE_ON_45);
-            pid_set_target_speed(45);
-            break;
-            
-        case FSM_STATE_ROTATION_33:
-            set_state(FSM_STATE_ROTATION_45);
-            pid_set_target_speed(45);
-            break;
-    }
-}
-
-void fsm_task(void *pvParameters)
-{
-    ESP_LOGI(TAG, "FSM task started");
-
-    
-    while (1) {
-        // Проверка перехода из ON в ROTATION
-        if (!tonearm_inner_closed && !tonearm_outer_closed) {
-            if (current_state == FSM_STATE_ON_33 || current_state == FSM_STATE_ON_45) {
-                set_state(current_state == FSM_STATE_ON_33 ? FSM_STATE_ROTATION_33 : FSM_STATE_ROTATION_45);
-                pid_start();
-            }
-        } else {
-            if (current_state == FSM_STATE_ROTATION_33 || current_state == FSM_STATE_ROTATION_45) {
-                set_state(current_state == FSM_STATE_ROTATION_33 ? FSM_STATE_ON_33 : FSM_STATE_ON_45);
-                pid_stop();
-                dac_set_value(2048);
-            }
-        }
-        
-        lut_nvs_save();
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
+    previous_state = current_state;
+    current_state = new_state;
+    fsm_apply_state();
 }

@@ -68,8 +68,8 @@ void app_main(void)
     // Стало:
     //gptimer_capture_init(CAPTURE_GPIO_NUM); перенесено в pid_controller
     
-    // 6. FSM
-    fsm_init();
+    
+    
 
     // 7. MQTT
     my_mqtt_client_init();
@@ -77,6 +77,11 @@ void app_main(void)
     // 8. Инициализация кнопок
     button_handler_init();
     button_handler_start();
+
+    button_handler_register_callback(fsm_handle_button_event);
+
+    // 6. FSM
+    fsm_init();
 
     // 9. загрузка таблиц LUT из NVRAM
     lut_load_from_nvs();
@@ -103,15 +108,15 @@ void app_main(void)
         1       // Core 1
     );
     
-    xTaskCreatePinnedToCore(
-        fsm_task,
-        "fsm_task",
-        8192,
-        NULL,
-        10,
-        NULL,
-        0       // Core 0
-    );
+    //xTaskCreatePinnedToCore(
+    //    fsm_task,
+    //    "fsm_task",
+    //    8192,
+    //    NULL,
+    //    10,
+    //    NULL,
+    //    0       // Core 0
+    //);
     
     //xTaskCreatePinnedToCore(
     //    lut_calibration_task,
