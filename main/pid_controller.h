@@ -44,6 +44,8 @@ void pid_set_kd(float kd);
 void pid_set_ar(float ar);
 void pid_set_ag(float ag);
 void manual_set_dac(uint16_t dac_manual);
+void lut_set_zero(uint32_t zero);
+void pid_set_alpha(float set_alpha);
 float pid_get_ki(void);
 
 // === Новые функции для LUT ===

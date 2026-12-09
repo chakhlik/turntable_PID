@@ -33,6 +33,8 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
             esp_mqtt_client_subscribe(client, "turntable/afc_l_rate", 1);
             esp_mqtt_client_subscribe(client, "turntable/afc_gain", 1);
             esp_mqtt_client_subscribe(client, "turntable/lut_type", 1);
+            esp_mqtt_client_subscribe(client, "turntable/lut_zero", 1);
+            esp_mqtt_client_subscribe(client, "turntable/alpha", 1);
             break;
             
         case MQTT_EVENT_DISCONNECTED:
@@ -129,6 +131,18 @@ static void mqtt_event_handler(void *handler_args, esp_event_base_t base,
                 uint16_t set_dac = atoi(data_buf);
                 //dac_set_value(set_dac);
                 manual_set_dac(set_dac);
+            } else if (strncmp(event->topic, "turntable/lut_zero", event->topic_len) == 0) {
+                // Парсим значение корректировки нулевой метки из данных
+                char data_buf[32] = {0};
+                memcpy(data_buf, event->data, event->data_len < 31 ? event->data_len : 31);
+                uint32_t set_zero = atoi(data_buf);
+                lut_set_zero(set_zero);
+            } else if (strncmp(event->topic, "turntable/alpha", event->topic_len) == 0) {
+                // Парсим значение постоянной фильтра
+                char data_buf[32] = {0};
+                memcpy(data_buf, event->data, event->data_len < 31 ? event->data_len : 31);
+                float set_alpha = atof(data_buf);
+                pid_set_alpha(set_alpha);
             } else if (strncmp(event->topic, "turntable/lut_cmd", event->topic_len) == 0) {
                 if (strncmp(event->data, "CLEAR", event->data_len) == 0) {
                     lut_clear_ram();

@@ -56,6 +56,7 @@ static uint16_t pulses_since_zero = 0;
 static uint16_t current_adc = 0;
 
 static volatile bool nvs_save_pending = false;           // флаг готовности записи в NVRAM
+static int32_t lut_zero_shift = LUT_ZERO_CORRECTION;
 
 void pid_init(void)
 {
@@ -184,6 +185,12 @@ void pid_set_kd(float kd)
     ESP_LOGI(TAG, "Ki changed to: %.6f", kd);
 }
 
+void pid_set_alpha(float alpha)
+{
+    filter_alpha = alpha;
+    ESP_LOGI(TAG, "Ki changed to: %.6f", alpha);
+}
+
 void pid_set_ar(float ar)
 {
     afc_learning_rate = ar;
@@ -199,6 +206,11 @@ void pid_set_ag(float ag)
 void manual_set_dac(uint16_t dac_manual)
 {
     dac_value = dac_manual;
+}
+
+void lut_set_zero(uint32_t zero)
+{
+    lut_zero_shift = zero;
 }
 
 float pid_get_ki(void)
@@ -285,7 +297,7 @@ void lut_calculate_and_save(void)
         
         // Для нулевого индекса вычитаем 2×target (т.к. нулевая метка = 2 импульса)
         e_avg[i] = (i == 0)
-            ? (int32_t)(avg_period_ticks - 2 * target_period_ticks + LUT_ZERO_CORRECTION)
+            ? (int32_t)(avg_period_ticks - 2 * target_period_ticks + lut_zero_shift)
             : (int32_t)(avg_period_ticks - target_period_ticks);
     }
 
