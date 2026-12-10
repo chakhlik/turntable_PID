@@ -25,7 +25,13 @@ void app_main(void)
 {
     ESP_LOGI(TAG, "=== Turntable PID - FSM + LUT ===");
 
-    strobe_led_init();    
+    strobe_led_init();  
+    ESP_LOGI("TEST", "strobe self-test");
+    strobe_led_set_mode(STROBE_MODE_50HZ, 50);
+    vTaskDelay(pdMS_TO_TICKS(3000));      // 3 с непрерывного мигания
+    strobe_led_set_mode(STROBE_MODE_OFF, 50);
+    
+
     led_init();
     led_task_start();
     led_blink_fast();

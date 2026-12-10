@@ -59,6 +59,20 @@ static uint16_t current_adc = 0;
 static volatile bool nvs_save_pending = false;           // флаг готовности записи в NVRAM
 static int32_t lut_zero_shift = LUT_ZERO_CORRECTION;
 
+typedef struct  {
+    bool pid_running        :1;
+    bool lut_running        :1;
+    bool lut_w_mech         :1;
+    bool afc_enabled        :1;
+    bool calibration        :1;
+    tlm_type_t current_tlm  :3;
+} tlm_status_t;
+
+static union {
+    uint8_t packed_status;
+    tlm_status_t pid_status;
+} tlm_send_status;
+
 void pid_init(void)
 {
     ESP_LOGI(TAG, "PID controller initialized (ticks mode)");
@@ -582,6 +596,16 @@ void pid_task(void *pvParameters)
                 t_data.is_zero_mark = pulse_data.is_zero_mark ? 1 : 0;
                 t_data.dac_value = dac_value;      // То, что мы СЕЙЧАС решили подать
                 t_data.adc_value = current_adc;    // То, что мы видим на входе прямо сейчас
+                t_data.lut_value = lut_correction[current_pulse_index];
+                t_data.mech_value = e_mech[current_pulse_index]; 
+                tlm_send_status.pid_status.pid_running = pid_running;
+                tlm_send_status.pid_status.lut_running = lut_running;
+                tlm_send_status.pid_status.lut_w_mech = lut_w_mech;
+                tlm_send_status.pid_status.afc_enabled = afc_enabled;
+                tlm_send_status.pid_status.calibration = (current_mode == PID_MODE_LUT_CALIBRATION);
+                tlm_send_status.pid_status.current_tlm = current_tlm;
+
+                t_data.status = tlm_send_status.packed_status;     
 
                 // задаем значение для графика телеметрии в тиках!
                 if (current_tlm == TLM_TYPE_RAW) {

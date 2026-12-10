@@ -62,6 +62,9 @@ typedef struct {
     uint8_t  is_zero_mark;
     uint16_t dac_value;     // НОВОЕ: текущее рассчитанное значение DAC
     uint16_t adc_value;     // НОВОЕ: синхронное измерение напряжения
+    int32_t  lut_value;
+    int32_t  mech_value;
+    uint8_t  status;
 } telemetry_data_t;
 
 // Очередь для передачи данных в задачу UDP

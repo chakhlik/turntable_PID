@@ -23,7 +23,7 @@ static volatile bool led_state = false;
 
 
 // --- Конфигурация стробоскопа (MCPWM) ---
-#define STROBE_MCPWM_GROUP_ID      0
+#define STROBE_MCPWM_GROUP_ID      1
 #define STROBE_TIMER_RES_HZ        1000000  // 1 МГц (1 тик = 1 мкс)
 #define STROBE_PERIOD_50HZ_TICKS   20000    // 1 000 000 / 50 = 20000 мкс (точно 50.000 Гц)
 #define STROBE_PERIOD_60HZ_TICKS   16667    // 1 000 000 / 60 = 16666.67 мкс (59.9988 Гц)
