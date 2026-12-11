@@ -58,15 +58,15 @@ static void fsm_update_strobe(void)
         case FSM_STATE_PLAY_33:
         case FSM_STATE_PLAY_8:
             // 33 1/3 и 8 1/3 об/мин → стробоскоп 50 Гц, скважность 10%
-            strobe_led_set_mode(STROBE_MODE_50HZ, 50);
+            strobe_led_set_mode(STROBE_MODE_50HZ, 10);
             break;
         case FSM_STATE_PLAY_45:
             // 45 об/мин → стробоскоп 60 Гц, скважность 10%
-            strobe_led_set_mode(STROBE_MODE_60HZ, 50);
+            strobe_led_set_mode(STROBE_MODE_60HZ, 10);
             break;
         default:
             // Во всех остальных режимах стробоскоп выключен
-            strobe_led_set_mode(STROBE_MODE_OFF, 50);
+            strobe_led_set_mode(STROBE_MODE_OFF, 10);
             break;
     }
 }
@@ -186,7 +186,7 @@ void fsm_handle_button_event(const button_event_data_t* event)
         return;
     }
 
-    // 2. Одновременное нажатие (33 + 45)
+    // 2. Обработка одновременного нажатия (33 + 45)
     if (event->event == BTN_EVENT_SYNC_PRESS) {
         if ((event->button_id == BTN_ID_SPEED_33 && event->sync_button_id == BTN_ID_SPEED_45) ||
             (event->button_id == BTN_ID_SPEED_45 && event->sync_button_id == BTN_ID_SPEED_33)) {
@@ -195,6 +195,9 @@ void fsm_handle_button_event(const button_event_data_t* event)
                 current_state = FSM_STATE_IDLE_8;
             } else if (current_state == FSM_STATE_PLAY_33 || current_state == FSM_STATE_PLAY_45) {
                 current_state = FSM_STATE_PLAY_8;
+            } else if (current_state == FSM_STATE_IDLE_8 || current_state == FSM_STATE_PLAY_8) {
+                // Если уже в 8, синхронное нажатие возвращает в 33 (как дефолт)
+                current_state = (current_state == FSM_STATE_IDLE_8) ? FSM_STATE_IDLE_33 : FSM_STATE_PLAY_33;
             }
             fsm_apply_state();
             return;
@@ -216,22 +219,22 @@ void fsm_handle_button_event(const button_event_data_t* event)
             fsm_apply_state();
         }
         else if (event->button_id == BTN_ID_SPEED_33) {
-            if (current_state == FSM_STATE_IDLE_45) {
-                current_state = FSM_STATE_IDLE_33;
-                fsm_apply_state();
-            } else if (current_state == FSM_STATE_PLAY_45) {
-                current_state = FSM_STATE_PLAY_33;
-                fsm_apply_state();
-            }
+            // Выход из 45 или 8 в 33
+            if (current_state == FSM_STATE_IDLE_45) current_state = FSM_STATE_IDLE_33;
+            else if (current_state == FSM_STATE_PLAY_45) current_state = FSM_STATE_PLAY_33;
+            else if (current_state == FSM_STATE_IDLE_8) current_state = FSM_STATE_IDLE_33; 
+            else if (current_state == FSM_STATE_PLAY_8) current_state = FSM_STATE_PLAY_33; 
+            
+            fsm_apply_state();
         }
         else if (event->button_id == BTN_ID_SPEED_45) {
-            if (current_state == FSM_STATE_IDLE_33) {
-                current_state = FSM_STATE_IDLE_45;
-                fsm_apply_state();
-            } else if (current_state == FSM_STATE_PLAY_33) {
-                current_state = FSM_STATE_PLAY_45;
-                fsm_apply_state();
-            }
+            // Выход из 33 или 8 в 45
+            if (current_state == FSM_STATE_IDLE_33) current_state = FSM_STATE_IDLE_45;
+            else if (current_state == FSM_STATE_PLAY_33) current_state = FSM_STATE_PLAY_45;
+            else if (current_state == FSM_STATE_IDLE_8) current_state = FSM_STATE_IDLE_45; 
+            else if (current_state == FSM_STATE_PLAY_8) current_state = FSM_STATE_PLAY_45; 
+            
+            fsm_apply_state();
         }
     }
 
