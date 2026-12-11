@@ -82,12 +82,11 @@ void app_main(void)
 
     // 8. Инициализация кнопок
     button_handler_init();
-    button_handler_start();
-
     button_handler_register_callback(fsm_handle_button_event);
 
     // 6. FSM
     fsm_init();
+    button_handler_start();
 
     // 9. загрузка таблиц LUT из NVRAM
     lut_load_from_nvs();

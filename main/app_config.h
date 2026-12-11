@@ -59,7 +59,7 @@
 #define DEBOUNCE_MS             30      // Время дебаунсинга
 #define LONG_PRESS_MS           1000    // Порог длинного нажатия (1 сек)
 #define DOUBLE_CLICK_WINDOW_MS  400     // Окно ожидания второго клика
-#define SYNC_PRESS_WINDOW_MS    50      // Окно одновременного нажатия
+#define SYNC_WINDOW_MS          50      // Окно одновременного нажатия
 #define POLL_PERIOD_MS          10      // Период опроса
 
 // === I2C DAC parameters ===
