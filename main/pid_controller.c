@@ -56,7 +56,7 @@ static uint16_t current_pulse_index = 0;
 static uint16_t pulses_since_zero = 0;
 static uint16_t current_adc = 0;
 
-static volatile bool nvs_save_pending = false;           // флаг готовности записи в NVRAM
+volatile bool nvs_save_pending = false;           // флаг готовности записи в NVRAM
 static int32_t lut_zero_shift = LUT_ZERO_CORRECTION;
 
 typedef struct  {

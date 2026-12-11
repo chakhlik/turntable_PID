@@ -26,6 +26,7 @@ typedef enum {
 } tlm_type_t;
 
 extern tlm_type_t current_tlm;
+extern volatile bool nvs_save_pending; 
 
 void pid_init(void);
 void pid_task(void *pvParameters);

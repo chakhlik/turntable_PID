@@ -5,6 +5,7 @@
 #include "freertos/task.h"
 #include "esp_timer.h"
 #include "app_config.h"
+#include "pid_controller.h"
 
 static const char *TAG = "BTN";
 
@@ -179,6 +180,8 @@ static void button_task(void *pvParameters)
 
         // Обработка кнопки Play/Stop
         process_play_button(raw_play, now);
+
+        if (nvs_save_pending) lut_nvs_save();
 
         vTaskDelay(pdMS_TO_TICKS(10)); // Опрос каждые 10 мс
     }
