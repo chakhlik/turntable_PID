@@ -32,22 +32,23 @@
 #define LUT_SIZE                287
 #define MIN_CALIB_REVS          16
 #define LUT_FILTER_WINDOW       16
-#define LUT_ZERO_CORRECTION     11200
+#define LUT_ZERO_CORRECTION     450
 
 #define INTEGRAL_LIMIT_TICKS    18000 // максимально отрабатываемое DAC значение ошибки в тиках
 #define DAC_MIN                 2
 #define DAC_MAX                 4094
 
 // --- Default PID Coefficients ---
-#define DEFAULT_KP              2.5f
-#define DEFAULT_KI              0.012f    
+#define DEFAULT_KP              4.5f
+#define DEFAULT_KI              0.026f    
 #define DEFAULT_KD              0.0f
-#define DEFAULT_FILTER_ALPHA    0.1f
+#define DEFAULT_FILTER_ALPHA    0.25f
 
 // --- AFC (Adaptive Feedforward Compensation) Parameters ---
-#define DEFAULT_AFC_LEARNING_RATE   0.0005f  // Скорость адаптации (0.0005 ... 0.005)
+#define DEFAULT_AFC_LEARNING_RATE   0.002f  // Скорость адаптации (0.0005 ... 0.005)
 #define DEFAULT_TICKS_TO_DAC_GAIN   0.075f   // Коэффициент перевода тиков ошибки в единицы DAC
 #define AFC_MAX_COMP_TICKS          10000.0f // Ограничение компенсации (в тиках)
+#define AFC_PHASE_RAD               (-0.47f)   // −27° = фаза G·S на 1/rev с учётом фильтра
 
 // --- Network Constants ---
 #define WIFI_MAX_RETRY          10

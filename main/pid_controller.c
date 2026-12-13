@@ -153,6 +153,8 @@ void pid_set_mode(pid_mode_t mode)
     } else if (mode == AFC_OFF) {
         afc_enabled = false;
     } else if (mode == AFC_ON) {
+        comp_I = 0;
+        comp_Q = 0;
         afc_enabled = true;
     } else if (mode == MECH_OFF) {
         lut_w_mech = false;
@@ -518,22 +520,25 @@ void pid_task(void *pvParameters)
                     if (afc_enabled) {
                         // 1. Обновление фазы (Software PLL)
                         // Номинальная угловая частота в радианах на 1 тик
-                        omega_rad_per_tick = (2.0f * M_PI) / (float)target_period_ticks;
+                        //omega_rad_per_tick = (2.0f * M_PI) / (float)target_period_ticks;
                         
                         // Инкремент фазы на реальный измеренный период (в тиках)
-                        phase_rad += omega_rad_per_tick * (float)pulse_data.period_ticks;
+                        //phase_rad += omega_rad_per_tick * (float)pulse_data.period_ticks;
                         
                         // Жесткая привязка к нулевой метке для предотвращения накопления ошибки
-                        if (pulse_data.is_zero_mark) {
-                            phase_rad = 0.0f;
-                        }
+                        //if (pulse_data.is_zero_mark) {
+                        //    phase_rad = 0.0f;
+                        //}
+
+                        phase_rad = (float)pulses_since_zero * (2.0f * M_PI / 288.0f);  // жесткая привязка фазв к номеру импульса.
+
                         if (phase_rad > 2.0f * M_PI) {
                             phase_rad -= 2.0f * M_PI;
                         }
 
                         // 2. Вычисление тригонометрических функций
-                        float sin_val = sinf(phase_rad);
-                        float cos_val = cosf(phase_rad);
+                        float sin_val = sinf(phase_rad + AFC_PHASE_RAD);
+                        float cos_val = cosf(phase_rad + AFC_PHASE_RAD);
 
                         // 3. Градиентный спуск (адаптация весов)
                         // Используем error_ticks напрямую, без перевода в мкс!
