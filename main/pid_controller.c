@@ -16,7 +16,7 @@
 
 static const char *TAG = "PID";
 
-static pid_mode_t current_mode = PID_MODE_OFF;
+pid_mode_t current_mode = PID_MODE_OFF;
 tlm_type_t current_tlm = TLM_TYPE_AVERAGED;
 static uint32_t target_period_ticks = TARGET_PERIOD_33_TICKS;
 static bool pid_running = false;
@@ -39,7 +39,7 @@ static float omega_rad_per_tick = 0.0f;
 static float comp_I = 0.0f;
 static float comp_Q = 0.0f;
 
-static int32_t integral_term = 0;
+static float integral_term = 0;
 static uint16_t dac_value = DEFAULT_DAC_VALUE;
 
 extern QueueHandle_t xPulseQueue;
@@ -243,6 +243,7 @@ void lut_clear_ram(void)
     memset(lut_sum, 0, sizeof(lut_sum));
     memset(temp_lut_sum, 0, sizeof(temp_lut_sum));
     memset(lut_correction, 0, sizeof(lut_correction));
+    memset(e_mech, 0, sizeof(e_mech));
     lut_rev_count = 0;
     current_pulse_index = 0;
     pulses_since_zero = 0;
@@ -357,7 +358,7 @@ void lut_calculate_and_save(void)
 
 }
 
-// Запись во Flash (вызывать из fsm_task или отдельной задачи на Core 0!)
+// Запись во Flash (вызывать из button_handler или отдельной задачи на Core 0!)
 void lut_nvs_save(void)
 {
     if (!nvs_save_pending) return;
@@ -492,7 +493,7 @@ void pid_task(void *pvParameters)
                     int32_t error_ticks = (int32_t)target_period_ticks - (int32_t)filtered_period_ticks;
                     
                     // 1. Интегральная составляющая
-                    integral_term += (int32_t)(error_ticks * Ki);  
+                    integral_term += (float)(error_ticks * Ki);  
                     
                     if (integral_term > INTEGRAL_LIMIT_TICKS) integral_term = INTEGRAL_LIMIT_TICKS;
                     else if (integral_term < -INTEGRAL_LIMIT_TICKS) integral_term = -INTEGRAL_LIMIT_TICKS;
@@ -509,7 +510,7 @@ void pid_task(void *pvParameters)
                     // + Integral: накапливает поправку
                     // - Kd * derivative: если двигатель замедляется (derivative > 0), уменьшаем DAC, чтобы предотвратить это
                     int32_t pid_output = DEFAULT_DAC_VALUE 
-                                       - ((int32_t)(Kp * error_ticks) + (integral_term) + (int32_t)(Kd * derivative_ticks)) / TICS_TO_DAC_SCALE;
+                                       - ((int32_t)(Kp * error_ticks) + (int32_t)(integral_term) + (int32_t)(Kd * derivative_ticks)) / TICS_TO_DAC_SCALE;
                     
                                        
                     // =========================================================

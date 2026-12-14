@@ -26,17 +26,23 @@ static int64_t last_change_play = 0;
 
 // === Состояние кнопок скорости ===
 typedef struct {
-    int64_t press_time;           // Время последнего нажатия
+    int64_t press_time;           // Время последнего стабильного фронта нажатия (реальный фронт, не дебаунс-итерация)
     bool waiting_for_second;      // Флаг: ждём второй клик или синхро
-    bool click_sent;              // Флаг: CLICK уже отправлен
+    bool click_sent;              // Флаг: CLICK уже отправлен (фронт обработан)
+    bool pressed_sent;            // Флаг: фронт нажатия уже обработан (защита от повторного CLICK на уровне)
 } speed_btn_state_t;
 
 static speed_btn_state_t state_33 = {0};
 static speed_btn_state_t state_45 = {0};
 
+// Флаг поглощения SYNC: ставится, когда 33+45 распознаны парой, чтобы вторая кнопка не слала свой CLICK
+static bool sync_consumed_33 = false;
+static bool sync_consumed_45 = false;
+
 // Время нажатия для логики длинного нажатия Play/Stop
 static int64_t press_time_play = 0;
 static bool long_press_play_fired = false;
+static bool play_released_handled = true;   // true = "отпускание уже обработано", сбрасывается на фронте нажатия
 
 // === Внутренние функции ===
 static void send_event(button_id_t btn_id, button_event_t event, button_id_t sync_id)
@@ -62,91 +68,123 @@ static void process_speed_button(
     button_id_t other_btn_id,
     int64_t now)
 {
-    // Антидребезг
+    // --- 0. Антидребезг: любое изменение raw сбрасывает таймер и запоминает уровень ---
     if (raw_pressed != *last_raw) {
         *last_change = now;
         *last_raw = raw_pressed;
+        // Сброс фронта: уровень изменился, стабильное нажатие ещё не подтверждено
+        state->pressed_sent = false;
         return;
     }
-    
+
     if ((now - *last_change) < DEBOUNCE_MS) {
         return;
     }
-    
-    // === Момент нажатия (фронт) ===
-    if (raw_pressed && (now - *last_change) >= DEBOUNCE_MS) {
-        
-        // 1. Проверяем синхронное нажатие: другая кнопка нажата недавно
-        if (other_state->waiting_for_second && other_state->click_sent &&
-            (now - other_state->press_time) < SYNC_WINDOW_MS) {
-            // Одновременное нажатие → SYNC_PRESS
+
+    // --- 1. Фронт нажатия (стабильный low после дебаунса), ровно один раз ---
+    if (raw_pressed && !state->pressed_sent) {
+        state->pressed_sent = true;              // строго один раз на стабильное нажатие
+        state->press_time = now;                 // РЕАЛЬНЫЙ фронт, не итерация после дебаунса
+
+        // 1a. SYNC: другая кнопка СЕЙЧАС стабильно нажата (её фронт тоже обработан) и окно 50 мс от её фронта
+        if (other_state->pressed_sent &&
+            (now - other_state->press_time) < SYNC_WINDOW_MS &&
+            !other_state->waiting_for_second) {  // другая ещё не ушла в CLICK (не ждёт второй)
+            // Поглощаем обе кнопки: ни одна не шлёт CLICK
+            sync_consumed_33 = (btn_id == BTN_ID_SPEED_33) || (other_btn_id == BTN_ID_SPEED_33);
+            sync_consumed_45 = (btn_id == BTN_ID_SPEED_45) || (other_btn_id == BTN_ID_SPEED_45);
             send_event(btn_id, BTN_EVENT_SYNC_PRESS, other_btn_id);
-            // Сбрасываем состояние обеих кнопок
+            // Сброс обеих кнопок — состояние чистое, CLICK не уйдёт
             state->waiting_for_second = false;
             state->click_sent = false;
             other_state->waiting_for_second = false;
             other_state->click_sent = false;
             return;
         }
-        
-        // 2. Проверяем двойной клик
+
+        // 1b. DOUBLE_CLICK: второе нажатие в окне 400 мс от первого (первое уже отправило CLICK)
         if (state->waiting_for_second && state->click_sent &&
             (now - state->press_time) < DOUBLE_CLICK_WINDOW_MS) {
-            // Второе нажатие в окне → DOUBLE_CLICK
             state->waiting_for_second = false;
             state->click_sent = false;
             send_event(btn_id, BTN_EVENT_DOUBLE_CLICK, BTN_ID_COUNT);
-        } else {
-            // 3. Первое нажатие → CLICK отправляется СРАЗУ
-            send_event(btn_id, BTN_EVENT_CLICK, BTN_ID_COUNT);
-            state->press_time = now;
-            state->waiting_for_second = true;
-            state->click_sent = true;
+            return;                              // DOUBLE_CLICK — конечное событие, CLICK уже был
         }
+
+        // 1c. Первое нажатие → CLICK сразу (фронт, не уровень)
+        send_event(btn_id, BTN_EVENT_CLICK, BTN_ID_COUNT);
+        state->click_sent = true;
+        state->waiting_for_second = true;        // окно 400 мс открыто для второго клика
+        return;
     }
-    
-    // === Истечение окна ожидания ===
-    if (state->waiting_for_second && (now - state->press_time) >= DOUBLE_CLICK_WINDOW_MS) {
-        // Окно прошло, CLICK уже отправлен — просто сбрасываем флаги
+
+    // --- 2. Фронт отпускания (стабильный high после дебаунса) — только сброс флагов, событий нет ---
+    if (!raw_pressed && state->pressed_sent) {
+        state->pressed_sent = false;
         state->waiting_for_second = false;
         state->click_sent = false;
+        sync_consumed_33 = false;                // SYNC-поглощение живёт только в пределах одного нажатия
+        sync_consumed_45 = false;
+        return;
     }
+
+    // --- 3. Истечение окна ожидания второго клика (кнопка всё ещё нажата) ---
+    if (state->waiting_for_second && state->click_sent &&
+        (now - state->press_time) >= DOUBLE_CLICK_WINDOW_MS) {
+        // CLICK уже отправлен на фронте (1c); окно прошло — второй клик больше не ждём
+        state->waiting_for_second = false;
+        state->click_sent = false;
+        return;
+    }
+
+    // --- 4. Стабильное нажатие (удержание) — ничего не делаем, событий нет ---
+    // Повторные итерации НЕ перезаписывают press_time и НЕ шлют CLICK (защита pressed_sent).
 }
 
 // === Обработка кнопки Play/Stop (классическая логика) ===
 static void process_play_button(bool raw_play, int64_t now)
 {
-    // Антидребезг
+    // --- 0. Антидребезг: любое изменение raw сбрасывает таймер и запоминает уровень ---
     if (raw_play != last_raw_play) {
         last_change_play = now;
         last_raw_play = raw_play;
         return;
     }
-    
+
     if ((now - last_change_play) < DEBOUNCE_MS) {
         return;
     }
-    
-    // Момент нажатия
-    if (raw_play && (now - last_change_play) >= DEBOUNCE_MS) {
-        press_time_play = now;
+
+    // --- 1. Фронт нажатия (стабильный low после дебаунса) ---
+    if (raw_play && last_raw_play == false) {          // переход high->low ОДИН раз
+        press_time_play = now;                         // время РЕАЛЬНОГО фронта, не дебаунс-итерации
         long_press_play_fired = false;
-    } 
-    // Удержание
-    else if (raw_play && !long_press_play_fired) {
+        play_released_handled = false;                 // ждём отпускание
+        return;                                        // не выполняем логику удержания в эту же итерацию
+    }
+
+    // --- 2. Удержание: LONG_PRESS_START ровно один раз, на пороге 1000 мс от фронта ---
+    if (raw_play && !long_press_play_fired && !play_released_handled) {
         if (now - press_time_play >= LONG_PRESS_MS) {
             send_event(BTN_ID_PLAY_STOP, BTN_EVENT_LONG_PRESS_START, BTN_ID_COUNT);
-            long_press_play_fired = true;
+            long_press_play_fired = true;              // больше не зайдём сюда до следующего нажатия
         }
-    } 
-    // Отпускание
-    else if (!raw_play && last_raw_play == false) {
-        if (!long_press_play_fired) {
-            if (now - press_time_play < LONG_PRESS_MS) {
-                send_event(BTN_ID_PLAY_STOP, BTN_EVENT_CLICK, BTN_ID_COUNT);
-            }
-        }
+        return;                                        // пока держим — CLICK не шлём
     }
+
+    // --- 3. Фронт отпускания (стабильный high после дебаунса), ровно один раз ---
+    if (!raw_play && last_raw_play == true && !play_released_handled) {
+        play_released_handled = true;                  // строго один раз
+        if (!long_press_play_fired && (now - press_time_play) < LONG_PRESS_MS) {
+            send_event(BTN_ID_PLAY_STOP, BTN_EVENT_CLICK, BTN_ID_COUNT);
+        }
+        // если long_press_play_fired == true — CLICK не шлём (уже был LONG_PRESS_START)
+        return;
+    }
+
+    // --- 4. Стабильное состояние (держим/держим-отпущено) — ничего не делаем ---
+    // повторные итерации НЕ отправляют события: CLICK только по фронту отпускания,
+    // LONG_PRESS_START только по достижению порога, один раз.
 }
 
 // === Главная задача ===

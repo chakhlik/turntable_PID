@@ -172,7 +172,7 @@ void fsm_init(void)
 // === Обработчик событий кнопок ===
 void fsm_handle_button_event(const button_event_data_t* event)
 {
-    if (event == NULL || event->event == BTN_EVENT_NONE) {
+    if (event == NULL || event->event == BTN_EVENT_NONE || current_mode == PID_MODE_LUT_CALIBRATION) {
         return;
     }
 
@@ -191,6 +191,7 @@ void fsm_handle_button_event(const button_event_data_t* event)
         if ((event->button_id == BTN_ID_SPEED_33 && event->sync_button_id == BTN_ID_SPEED_45) ||
             (event->button_id == BTN_ID_SPEED_45 && event->sync_button_id == BTN_ID_SPEED_33)) {
            
+            previous_state = current_state;
             if (current_state == FSM_STATE_IDLE_33 || current_state == FSM_STATE_IDLE_45) {
                 current_state = FSM_STATE_IDLE_8;
             } else if (current_state == FSM_STATE_PLAY_33 || current_state == FSM_STATE_PLAY_45) {
@@ -199,7 +200,8 @@ void fsm_handle_button_event(const button_event_data_t* event)
                 // Если уже в 8, синхронное нажатие возвращает в 33 (как дефолт)
                 current_state = (current_state == FSM_STATE_IDLE_8) ? FSM_STATE_IDLE_33 : FSM_STATE_PLAY_33;
             }
-            fsm_apply_state();
+            if (current_state != previous_state) fsm_apply_state();
+                        
             return;
         }
     }
@@ -207,6 +209,7 @@ void fsm_handle_button_event(const button_event_data_t* event)
     // 3. Одинарные нажатия (CLICK)
     if (event->event == BTN_EVENT_CLICK) {
         if (event->button_id == BTN_ID_PLAY_STOP) {
+            previous_state = current_state;
             switch (current_state) {
                 case FSM_STATE_IDLE_33: current_state = FSM_STATE_PLAY_33; break;
                 case FSM_STATE_PLAY_33: current_state = FSM_STATE_IDLE_33; break;
@@ -216,44 +219,47 @@ void fsm_handle_button_event(const button_event_data_t* event)
                 case FSM_STATE_PLAY_8:  current_state = FSM_STATE_IDLE_8;  break;
                 default: break;
             }
-            fsm_apply_state();
+            if (current_state != previous_state) fsm_apply_state();
         }
         else if (event->button_id == BTN_ID_SPEED_33) {
             // Выход из 45 или 8 в 33
+            previous_state = current_state;
             if (current_state == FSM_STATE_IDLE_45) current_state = FSM_STATE_IDLE_33;
             else if (current_state == FSM_STATE_PLAY_45) current_state = FSM_STATE_PLAY_33;
             else if (current_state == FSM_STATE_IDLE_8) current_state = FSM_STATE_IDLE_33; 
             else if (current_state == FSM_STATE_PLAY_8) current_state = FSM_STATE_PLAY_33; 
             
-            fsm_apply_state();
+            if (current_state != previous_state) fsm_apply_state();
         }
         else if (event->button_id == BTN_ID_SPEED_45) {
             // Выход из 33 или 8 в 45
+            previous_state = current_state;
             if (current_state == FSM_STATE_IDLE_33) current_state = FSM_STATE_IDLE_45;
             else if (current_state == FSM_STATE_PLAY_33) current_state = FSM_STATE_PLAY_45;
             else if (current_state == FSM_STATE_IDLE_8) current_state = FSM_STATE_IDLE_45; 
             else if (current_state == FSM_STATE_PLAY_8) current_state = FSM_STATE_PLAY_45; 
             
-            fsm_apply_state();
+            if (current_state != previous_state) fsm_apply_state();
         }
     }
 
     // 4. Длинное нажатие (LONG_PRESS_START)
     if (event->event == BTN_EVENT_LONG_PRESS_START) {
         if (event->button_id == BTN_ID_PLAY_STOP) {
+            previous_state = current_state;
             if (current_state == FSM_STATE_IDLE_33 ||
                 current_state == FSM_STATE_IDLE_45 ||
                 current_state == FSM_STATE_IDLE_8) {
                 previous_state = current_state;
                 current_state = FSM_STATE_HTML_OPTIONS;
-                fsm_apply_state();
+                if (current_state != previous_state) fsm_apply_state();
             }
             else if (current_state == FSM_STATE_PLAY_33 ||
                      current_state == FSM_STATE_PLAY_45 ||
                      current_state == FSM_STATE_PLAY_8) {
                 previous_state = current_state;
                 current_state = FSM_STATE_LUT_CALIBRATION;
-                fsm_apply_state();
+                if (current_state != previous_state) fsm_apply_state();
             }
         }
     }
@@ -261,12 +267,13 @@ void fsm_handle_button_event(const button_event_data_t* event)
     // 5. Двойное нажатие (DOUBLE_CLICK)
     if (event->event == BTN_EVENT_DOUBLE_CLICK) {
         if (event->button_id == BTN_ID_SPEED_33 || event->button_id == BTN_ID_SPEED_45) {
+            previous_state = current_state;
             if (current_state == FSM_STATE_PLAY_33 ||
                 current_state == FSM_STATE_PLAY_45 ||
                 current_state == FSM_STATE_PLAY_8) {
                 previous_state = current_state;
                 current_state = FSM_STATE_TELEMETRY;
-                fsm_apply_state();
+                if (current_state != previous_state) fsm_apply_state();
             }
         }
     }
